@@ -20,7 +20,7 @@ model ChangeLog {
   // Null for cron jobs, or once the user is deleted.
   userId      String?
   // User's name when changed; outlives the account.
-  actorLabel  String?
+  userName    String?
   action      ChangeLogAction
   entityType  ChangeLogEntity
   // No foreign key: history outlives the entity.

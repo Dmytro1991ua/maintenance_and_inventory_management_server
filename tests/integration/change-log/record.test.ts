@@ -31,7 +31,7 @@ describe("changeLogRepository.record", () => {
 
     expect(entry).toMatchObject({
       userId: admin.id,
-      actorLabel: admin.userName,
+      userName: admin.userName,
       action: "CREATE",
       entityType: "ASSET",
       entityId: "asset-1",
@@ -83,7 +83,7 @@ describe("changeLogRepository.record", () => {
 
     expect(await prisma.changeLog.findFirstOrThrow()).toMatchObject({
       userId: null,
-      actorLabel: null,
+      userName: null,
     });
   });
 
@@ -118,7 +118,7 @@ describe("changeLogRepository.record", () => {
 
     expect(await prisma.changeLog.findFirstOrThrow()).toMatchObject({
       userId: null,
-      actorLabel: admin.userName,
+      userName: admin.userName,
     });
   });
 });
@@ -141,7 +141,7 @@ describe("authenticate — user context", () => {
 
     expect(await prisma.changeLog.findFirstOrThrow()).toMatchObject({
       userId: manager.id,
-      actorLabel: manager.userName,
+      userName: manager.userName,
     });
   });
 });

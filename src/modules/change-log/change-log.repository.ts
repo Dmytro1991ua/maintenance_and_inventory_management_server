@@ -24,7 +24,7 @@ export const changeLogRepository = {
     const user = currentUser();
 
     await tx.changeLog.create({
-      data: { ...entry, changes, userId: user?.id ?? null, actorLabel: user?.userName ?? null },
+      data: { ...entry, changes, userId: user?.id ?? null, userName: user?.userName ?? null },
     });
   },
 };

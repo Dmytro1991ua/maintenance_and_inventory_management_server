@@ -54,7 +54,7 @@ describe("change log — assets", () => {
       entityId: response.body.data.id,
       entityLabel: "Sump Pump",
       userId: manager.id,
-      actorLabel: manager.userName,
+      userName: manager.userName,
     });
     expect(entry.changes).toEqual([
       { field: "name", oldValue: null, newValue: "Sump Pump" },
