@@ -71,7 +71,7 @@ describe("buildChanges", () => {
   });
 
   describe("allow-list", () => {
-    it("should never record credentials or fields outside the allow-list", () => {
+    it("should never record a credential value or fields outside the allow-list", () => {
       const row = {
         userName: "anna",
         password: "$2b$10$hash",
@@ -81,7 +81,7 @@ describe("buildChanges", () => {
 
       const changes = buildChanges("USER", CREATE, null, row);
 
-      expect(changes.map((c) => c.field)).toEqual(["userName"]);
+      expect(changes.map((c) => c.field)).toEqual(["userName", "password"]);
       expect(JSON.stringify(changes)).not.toContain("hash");
     });
 
@@ -144,5 +144,33 @@ describe("buildChanges", () => {
         'Cannot record a object value for "title"',
       );
     });
+  });
+});
+
+describe("buildChanges — redacted fields", () => {
+  const OLD_HASH = "$2b$10$oldoldoldoldoldoldoldoldoldoldoldoldoldoldoldold";
+  const NEW_HASH = "$2b$10$newnewnewnewnewnewnewnewnewnewnewnewnewnewnewnew";
+
+  it("should record that a password changed without its old or new value", () => {
+    const changes = buildChanges("USER", UPDATE, { password: OLD_HASH }, { password: NEW_HASH });
+
+    expect(changes).toEqual([{ field: "password", oldValue: "[hidden]", newValue: "[hidden]" }]);
+    expect(JSON.stringify(changes)).not.toContain("$2b$");
+  });
+
+  it("should record nothing when the password is not changed", () => {
+    expect(buildChanges("USER", UPDATE, { password: OLD_HASH }, { password: OLD_HASH })).toEqual(
+      [],
+    );
+  });
+
+  it("should record a password set on a new user as hidden, with no old value", () => {
+    const changes = buildChanges("USER", CREATE, null, { userName: "anna", password: NEW_HASH });
+
+    expect(changes).toEqual([
+      { field: "userName", oldValue: null, newValue: "anna" },
+      { field: "password", oldValue: null, newValue: "[hidden]" },
+    ]);
+    expect(JSON.stringify(changes)).not.toContain(NEW_HASH);
   });
 });

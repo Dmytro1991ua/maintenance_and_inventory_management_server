@@ -40,7 +40,7 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "assetId",
     "isActive",
   ],
-  USER: ["userName", "email", "roles", "status", "hourlyRate"],
+  USER: ["userName", "email", "roles", "status", "hourlyRate", "password"],
   INVENTORY_ITEM: [
     "name",
     "serialNumber",
@@ -55,3 +55,6 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
 };
 
 export const MONEY_FIELDS: ReadonlySet<string> = new Set(["unitCost", "hourlyRate"]);
+
+export const REDACTED_FIELDS: ReadonlySet<string> = new Set(["password"]);
+export const REDACTED_VALUE = "[hidden]";

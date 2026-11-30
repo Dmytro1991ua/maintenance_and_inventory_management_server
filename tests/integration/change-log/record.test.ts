@@ -78,6 +78,27 @@ describe("changeLogRepository.record", () => {
     expect(await prisma.changeLog.count()).toBe(0);
   });
 
+  it("should name the explicit user over the signed-in one", async () => {
+    const [admin, manager] = [await createAdminUser(), await createManagerUser()];
+
+    await runAsUser({ id: admin.id, userName: admin.userName }, () =>
+      prisma.$transaction((tx) =>
+        changeLogRepository.record(tx, {
+          action: "CREATE",
+          entityType: "ASSET",
+          entityId: "asset-1",
+          after: { name: "Forklift 3" },
+          user: { id: manager.id, userName: manager.userName },
+        }),
+      ),
+    );
+
+    expect(await prisma.changeLog.findFirstOrThrow()).toMatchObject({
+      userId: manager.id,
+      userName: manager.userName,
+    });
+  });
+
   it("should record a system change with no user", async () => {
     await recordAssetCreated("asset-1");
 
