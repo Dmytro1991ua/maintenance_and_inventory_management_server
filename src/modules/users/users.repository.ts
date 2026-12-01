@@ -1,6 +1,7 @@
 import { prisma } from "../../config";
 import { Prisma, Role, TaskStatus, UserStatus } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages, resolveSortField } from "../../utils";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import { ACTIVE_TASK_STATUSES } from "../tasks/tasks.constants";
 import {
   ALLOWED_USERS_ENTITY_SORT_FIELDS,
@@ -8,6 +9,27 @@ import {
   USER_SELECT,
 } from "./users.constants";
 import type { UpdateRoles, UpdateUser, UpdateUserStatus, UsersQuery } from "./users.schemas";
+
+const updateAndRecord = async <S extends Prisma.UserSelect>(
+  tx: Prisma.TransactionClient,
+  id: string,
+  data: Prisma.UserUncheckedUpdateInput,
+  select: S,
+) => {
+  const before = await tx.user.findUniqueOrThrow({ where: { id } });
+  const user = await tx.user.update({ where: { id }, data, select });
+
+  await changeLogRepository.record(tx, {
+    action: "UPDATE",
+    entityType: "USER",
+    entityId: id,
+    entityLabel: before.userName,
+    before,
+    after: data,
+  });
+
+  return user;
+};
 
 export const usersRepository = {
   findAll: async (query: UsersQuery) => {
@@ -62,11 +84,9 @@ export const usersRepository = {
     (await prisma.user.findUnique({ where: { id }, select: { hourlyRate: true } }))?.hourlyRate ??
     null,
   updateHourlyRate: (id: string, hourlyRate: string | null) =>
-    prisma.user.update({
-      where: { id },
-      data: { hourlyRate },
-      select: { id: true, userName: true, hourlyRate: true },
-    }),
+    prisma.$transaction((tx) =>
+      updateAndRecord(tx, id, { hourlyRate }, { id: true, userName: true, hourlyRate: true }),
+    ),
   // What the auth middleware needs on every request.
   findAuthState: (id: string) =>
     prisma.user.findUnique({
@@ -117,41 +137,45 @@ export const usersRepository = {
     };
   },
   update: (id: string, data: UpdateUser) =>
-    prisma.user.update({
-      where: { id },
-      data,
-      select: USER_SELECT,
-    }),
+    prisma.$transaction((tx) => updateAndRecord(tx, id, data, USER_SELECT)),
   updateRoles: (id: string, data: UpdateRoles) =>
-    prisma.user.update({
-      where: { id },
-      data: { roles: data.roles },
-      select: USER_SELECT,
-    }),
+    prisma.$transaction((tx) => updateAndRecord(tx, id, { roles: data.roles }, USER_SELECT)),
   updateStatus: (id: string, data: UpdateUserStatus) =>
-    prisma.user.update({
-      where: { id },
-      data: { status: data.status },
-      select: USER_SELECT,
-    }),
+    prisma.$transaction((tx) => updateAndRecord(tx, id, { status: data.status }, USER_SELECT)),
   // Deactivates and releases their open tasks (in-progress ones reopen) and schedule assignments.
   deactivate: (id: string) =>
     prisma.$transaction(async (tx) => {
-      await tx.task.updateMany({
+      const select = { id: true, title: true };
+      const released = await tx.task.updateManyAndReturn({
         where: { assignedTo: id, status: TaskStatus.IN_PROGRESS },
         data: { assignedTo: null, status: TaskStatus.OPEN },
+        select,
       });
-      await tx.task.updateMany({
+      const unassigned = await tx.task.updateManyAndReturn({
         where: { assignedTo: id, status: TaskStatus.OPEN },
         data: { assignedTo: null },
+        select,
       });
-      await tx.recurringTask.updateMany({ where: { assignedTo: id }, data: { assignedTo: null } });
+      const schedules = await tx.recurringTask.updateManyAndReturn({
+        where: { assignedTo: id },
+        data: { assignedTo: null },
+        select,
+      });
 
-      return tx.user.update({
-        where: { id },
-        data: { status: UserStatus.INACTIVE },
-        select: USER_SELECT,
+      await changeLogRepository.recordEach(tx, "TASK", released, {
+        before: { assignedTo: id, status: TaskStatus.IN_PROGRESS },
+        after: { assignedTo: null, status: TaskStatus.OPEN },
       });
+      await changeLogRepository.recordEach(tx, "TASK", unassigned, {
+        before: { assignedTo: id },
+        after: { assignedTo: null },
+      });
+      await changeLogRepository.recordEach(tx, "RECURRING_TASK", schedules, {
+        before: { assignedTo: id },
+        after: { assignedTo: null },
+      });
+
+      return updateAndRecord(tx, id, { status: UserStatus.INACTIVE }, USER_SELECT);
     }),
   updateAvatar: (id: string, avatarUrl: string) =>
     prisma.user.update({
@@ -165,11 +189,7 @@ export const usersRepository = {
       select: { id: true, password: true },
     }),
   updatePassword: (id: string, hashedPassword: string) =>
-    prisma.user.update({
-      where: { id },
-      data: { password: hashedPassword },
-      select: USER_SELECT,
-    }),
+    prisma.$transaction((tx) => updateAndRecord(tx, id, { password: hashedPassword }, USER_SELECT)),
   findNotificationPreferences: (id: string) =>
     prisma.user.findUnique({
       where: { id },
@@ -187,5 +207,17 @@ export const usersRepository = {
       data: { notificationPreferences: preferences },
       select: { notificationPreferences: true },
     }),
-  delete: (id: string) => prisma.user.delete({ where: { id } }),
+  delete: (id: string): Promise<void> =>
+    prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUniqueOrThrow({ where: { id } });
+
+      await changeLogRepository.record(tx, {
+        action: "DELETE",
+        entityType: "USER",
+        entityId: id,
+        entityLabel: before.userName,
+        before,
+      });
+      await tx.user.delete({ where: { id } });
+    }),
 };

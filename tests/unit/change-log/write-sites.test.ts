@@ -62,10 +62,14 @@ const WRITE_SITES: Record<string, Site> = {
     "stock used by a completed task, recorded as part usage",
   ),
 
-  "modules/users/users.repository.ts::user.update": site(8),
+  "modules/users/users.repository.ts::user.update": site(
+    1,
+    "avatar upload, the avatar URL is not audited",
+    "notification preferences are not audited",
+  ),
   "modules/users/users.repository.ts::user.delete": site(1),
-  "modules/users/users.repository.ts::task.updateMany": site(2),
-  "modules/users/users.repository.ts::recurringTask.updateMany": site(1),
+  "modules/users/users.repository.ts::task.updateManyAndReturn": site(2),
+  "modules/users/users.repository.ts::recurringTask.updateManyAndReturn": site(1),
 };
 
 const AUDITED_MODELS = "asset|assetDowntime|task|taskTimeEntry|recurringTask|user|inventoryItem";

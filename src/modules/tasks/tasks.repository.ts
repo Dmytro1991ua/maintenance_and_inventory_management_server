@@ -212,18 +212,10 @@ export const tasksRepository = {
         select: { id: true, title: true },
       });
 
-      await Promise.all(
-        reset.map((task) =>
-          changeLogRepository.record(tx, {
-            action: "UPDATE",
-            entityType: "TASK",
-            entityId: task.id,
-            entityLabel: task.title,
-            before: { status: TaskStatus.IN_PROGRESS },
-            after: { status: TaskStatus.OPEN },
-          }),
-        ),
-      );
+      await changeLogRepository.recordEach(tx, "TASK", reset, {
+        before: { status: TaskStatus.IN_PROGRESS },
+        after: { status: TaskStatus.OPEN },
+      });
     }),
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
