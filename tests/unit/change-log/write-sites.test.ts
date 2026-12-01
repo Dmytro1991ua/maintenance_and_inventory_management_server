@@ -22,7 +22,7 @@ const WRITE_SITES: Record<string, Site> = {
   "modules/auth/auth.repository.ts::user.create": site(1),
 
   "modules/inventory/inventory.repository.ts::inventoryItem.create": site(1),
-  "modules/inventory/inventory.repository.ts::inventoryItem.update": site(2),
+  "modules/inventory/inventory.repository.ts::inventoryItem.update": site(1),
   "modules/inventory/inventory.repository.ts::inventoryItem.delete": site(1),
 
   "modules/recurring-tasks/recurring-tasks.meter.ts::recurringTask.updateMany": site(
