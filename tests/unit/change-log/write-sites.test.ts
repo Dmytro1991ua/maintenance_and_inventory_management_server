@@ -33,9 +33,9 @@ const WRITE_SITES: Record<string, Site> = {
     0,
     "reminder flag",
   ),
-  "modules/recurring-tasks/recurring-tasks.repository.ts::recurringTask.create": site(2),
+  "modules/recurring-tasks/recurring-tasks.repository.ts::recurringTask.create": site(1),
   "modules/recurring-tasks/recurring-tasks.repository.ts::recurringTask.update": site(
-    2,
+    1,
     "next due date advanced when a schedule generates a task",
   ),
   "modules/recurring-tasks/recurring-tasks.repository.ts::recurringTask.delete": site(1),

@@ -24,7 +24,7 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "assetId",
     "cancellationReason",
   ],
-  TASK_TIME_ENTRY: ["taskId", "minutes", "workedOn", "note", "hourlyRate"],
+  TASK_TIME_ENTRY: ["taskId", "userId", "minutes", "workedOn", "note", "hourlyRate"],
   RECURRING_TASK: [
     "title",
     "description",
