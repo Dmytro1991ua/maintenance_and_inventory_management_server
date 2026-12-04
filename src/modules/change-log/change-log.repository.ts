@@ -1,5 +1,9 @@
+import { prisma } from "../../config";
 import type { ChangeLogAction, ChangeLogEntity, Prisma } from "../../generated/prisma/client";
+import { getSkipValue, getTotalPages } from "../../utils";
+import { CHANGE_LOG_SELECT } from "./change-log.constants";
 import { type CurrentUser, currentUser } from "./change-log.context";
+import type { ChangeLogQuery } from "./change-log.schemas";
 import { buildChanges } from "./change-log.utils";
 
 type Row = Record<string, unknown>;
@@ -16,6 +20,39 @@ type RecordInput = {
 };
 
 export const changeLogRepository = {
+  findAll: async ({ page, limit, from, to, ...filters }: ChangeLogQuery) => {
+    const where: Prisma.ChangeLogWhereInput = { ...filters, createdAt: { gte: from, lte: to } };
+
+    const [total, data] = await Promise.all([
+      prisma.changeLog.count({ where }),
+      prisma.changeLog.findMany({
+        where,
+        select: CHANGE_LOG_SELECT,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: getSkipValue(page, limit),
+        take: limit,
+      }),
+    ]);
+
+    return { data, meta: { total, page, limit, pages: getTotalPages(total, limit) } };
+  },
+  findFilterOptions: async () => {
+    const [actions, entityTypes, users] = await Promise.all([
+      prisma.changeLog.groupBy({ by: ["action"], orderBy: { action: "asc" } }),
+      prisma.changeLog.groupBy({ by: ["entityType"], orderBy: { entityType: "asc" } }),
+      prisma.user.findMany({
+        where: { changeLogs: { some: {} } },
+        select: { id: true, userName: true },
+        orderBy: { userName: "asc" },
+      }),
+    ]);
+
+    return {
+      actions: actions.map(({ action }) => action),
+      entityTypes: entityTypes.map(({ entityType }) => entityType),
+      users,
+    };
+  },
   record: async (
     tx: Prisma.TransactionClient,
     { before = null, after = null, user: explicitUser, ...entry }: RecordInput,

@@ -1,4 +1,18 @@
-import type { ChangeLogEntity } from "../../generated/prisma/client";
+import type { ChangeLogEntity, Prisma } from "../../generated/prisma/client";
+
+export const CHANGE_LOG_SELECT = {
+  id: true,
+  action: true,
+  entityType: true,
+  entityId: true,
+  entityLabel: true,
+  userId: true,
+  userName: true,
+  changes: true,
+  createdAt: true,
+} satisfies Prisma.ChangeLogSelect;
+
+export const CHANGE_LOG_RANGE_MESSAGE = "`from` must be on or before `to`";
 
 export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
   ASSET: [
