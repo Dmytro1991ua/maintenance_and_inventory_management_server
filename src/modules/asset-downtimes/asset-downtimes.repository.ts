@@ -7,8 +7,14 @@ import { DOWNTIME_SELECT } from "./asset-downtimes.constants";
 type AssetRef = { id: string; name: string; status: AssetStatus };
 type Row = Record<string, unknown>;
 
-const findAssetRef = (tx: Prisma.TransactionClient, id: string) =>
-  tx.asset.findUniqueOrThrow({ where: { id }, select: { id: true, name: true, status: true } });
+const findAssetRef = async (tx: Prisma.TransactionClient, id: string) => {
+  await changeLogRepository.lock(tx, "ASSET", id, "update");
+
+  return tx.asset.findUniqueOrThrow({
+    where: { id },
+    select: { id: true, name: true, status: true },
+  });
+};
 
 const recordDowntime = (
   tx: Prisma.TransactionClient,

@@ -16,6 +16,7 @@ const updateAndRecord = async <S extends Prisma.UserSelect>(
   data: Prisma.UserUncheckedUpdateInput,
   select: S,
 ) => {
+  await changeLogRepository.lock(tx, "USER", id, "update");
   const before = await tx.user.findUniqueOrThrow({ where: { id } });
   const user = await tx.user.update({ where: { id }, data, select });
 
@@ -209,8 +210,29 @@ export const usersRepository = {
     }),
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "USER", id, "delete");
       const before = await tx.user.findUniqueOrThrow({ where: { id } });
+      await changeLogRepository.lockReferencing(tx, "tasksAssignedTo", id);
+      await changeLogRepository.lockReferencing(tx, "schedulesAssignedTo", id);
+      await changeLogRepository.lockReferencing(tx, "timeEntriesOfUser", id);
+      // The database clears these itself, so read them while they still point here.
+      const select = { id: true, title: true };
+      const tasks = await tx.task.findMany({ where: { assignedTo: id }, select });
+      const schedules = await tx.recurringTask.findMany({ where: { assignedTo: id }, select });
+      const timeEntries = await tx.taskTimeEntry.findMany({
+        where: { userId: id },
+        select: { id: true, task: { select: { title: true } } },
+      });
+      const unassigned = { before: { assignedTo: id }, after: { assignedTo: null } };
 
+      await changeLogRepository.recordEach(tx, "TASK", tasks, unassigned);
+      await changeLogRepository.recordEach(tx, "RECURRING_TASK", schedules, unassigned);
+      await changeLogRepository.recordEach(
+        tx,
+        "TASK_TIME_ENTRY",
+        timeEntries.map((entry) => ({ id: entry.id, title: entry.task.title })),
+        { before: { userId: id }, after: { userId: null } },
+      );
       await changeLogRepository.record(tx, {
         action: "DELETE",
         entityType: "USER",

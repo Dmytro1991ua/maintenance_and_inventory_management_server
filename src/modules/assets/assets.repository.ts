@@ -133,6 +133,7 @@ export const assetsRepository = {
   // A status change also opens or closes the asset's downtime event, in the same transaction.
   update: async (id: string, data: UpdateAsset & { warrantyReminderSentAt?: Date | null }) =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "ASSET", id, "update");
       const before = await tx.asset.findUniqueOrThrow({ where: { id } });
       const asset = await tx.asset.update({ where: { id }, data, select: ASSET_SELECT });
 
@@ -142,7 +143,8 @@ export const assetsRepository = {
         entityId: id,
         entityLabel: asset.name,
         before,
-        after: data,
+        // The stored row, not the input: a warranty date sent with a time keeps only the date.
+        after: asset,
       });
 
       if (data.status) {
@@ -169,7 +171,15 @@ export const assetsRepository = {
   },
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "ASSET", id, "delete");
       const before = await tx.asset.findUniqueOrThrow({ where: { id } });
+      await changeLogRepository.lockReferencing(tx, "tasksOfAsset", id);
+      await changeLogRepository.lockReferencing(tx, "schedulesOfAsset", id);
+      // The database erases or unlinks these itself, so read them while they still point here.
+      const downtimes = await tx.assetDowntime.findMany({ where: { assetId: id } });
+      const select = { id: true, title: true };
+      const tasks = await tx.task.findMany({ where: { assetId: id }, select });
+      const schedules = await tx.recurringTask.findMany({ where: { assetId: id }, select });
 
       await tx.asset.delete({ where: { id } });
       await changeLogRepository.record(tx, {
@@ -179,5 +189,21 @@ export const assetsRepository = {
         entityLabel: before.name,
         before,
       });
+
+      await changeLogRepository.recordMany(
+        tx,
+        downtimes.map((downtime) => ({
+          action: "DELETE",
+          entityType: "ASSET_DOWNTIME",
+          entityId: downtime.id,
+          entityLabel: before.name,
+          before: downtime,
+        })),
+      );
+
+      const unlinked = { before: { assetId: id }, after: { assetId: null } };
+
+      await changeLogRepository.recordEach(tx, "TASK", tasks, unlinked);
+      await changeLogRepository.recordEach(tx, "RECURRING_TASK", schedules, unlinked);
     }),
 };

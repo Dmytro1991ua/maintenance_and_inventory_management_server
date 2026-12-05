@@ -32,6 +32,7 @@ const updateAndRecord = async (
   id: string,
   data: Prisma.TaskUncheckedUpdateInput,
 ) => {
+  await changeLogRepository.lock(tx, "TASK", id, "update");
   const before = await tx.task.findUniqueOrThrow({ where: { id } });
   const task = await tx.task.update({ where: { id }, data, select: TASK_SELECT });
 
@@ -219,7 +220,16 @@ export const tasksRepository = {
     }),
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "TASK", id, "delete");
       const before = await tx.task.findUniqueOrThrow({ where: { id } });
+      await changeLogRepository.lockReferencing(tx, "timeEntriesOfTask", id);
+      await changeLogRepository.lockReferencing(tx, "downtimesOfTask", id);
+      // The database erases or unlinks these itself, so read them while they still point here.
+      const timeEntries = await tx.taskTimeEntry.findMany({ where: { taskId: id } });
+      const downtimes = await tx.assetDowntime.findMany({
+        where: { taskId: id },
+        select: { id: true, asset: { select: { name: true } } },
+      });
 
       await tx.task.delete({ where: { id } });
       await changeLogRepository.record(tx, {
@@ -229,5 +239,23 @@ export const tasksRepository = {
         entityLabel: before.title,
         before,
       });
+
+      await changeLogRepository.recordMany(
+        tx,
+        timeEntries.map((entry) => ({
+          action: "DELETE",
+          entityType: "TASK_TIME_ENTRY",
+          entityId: entry.id,
+          entityLabel: before.title,
+          before: entry,
+        })),
+      );
+
+      await changeLogRepository.recordEach(
+        tx,
+        "ASSET_DOWNTIME",
+        downtimes.map((downtime) => ({ id: downtime.id, title: downtime.asset.name })),
+        { before: { taskId: id }, after: { taskId: null } },
+      );
     }),
 };

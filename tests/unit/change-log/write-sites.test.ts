@@ -128,7 +128,7 @@ describe("change log write sites", () => {
 
   it("should record through the caller's transaction, never the global client", () => {
     const outsideTransaction = sourceFiles(SRC).filter((file) =>
-      /changeLogRepository\.record\(\s*prisma\b/.test(readFileSync(file, "utf8")),
+      /changeLogRepository\.record(Many|Each)?\(\s*prisma\b/.test(readFileSync(file, "utf8")),
     );
 
     expect(outsideTransaction).toEqual([]);

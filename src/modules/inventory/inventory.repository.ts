@@ -24,6 +24,7 @@ const updateAndRecord = async (
   id: string,
   data: Prisma.InventoryItemUpdateInput,
 ) => {
+  await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "update");
   const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
   const item = await tx.inventoryItem.update({ where: { id }, data, select: INVENTORY_SELECT });
 
@@ -190,6 +191,7 @@ export const inventoryRepository = {
   },
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "delete");
       const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
 
       await tx.inventoryItem.delete({ where: { id } });

@@ -33,6 +33,7 @@ const createAndRecord = (data: Prisma.RecurringTaskUncheckedCreateInput) =>
 
 const updateAndRecord = (id: string, data: Prisma.RecurringTaskUncheckedUpdateInput) =>
   prisma.$transaction(async (tx) => {
+    await changeLogRepository.lock(tx, "RECURRING_TASK", id, "update");
     const before = await tx.recurringTask.findUniqueOrThrow({ where: { id } });
     const schedule = await tx.recurringTask.update({
       where: { id },
@@ -169,6 +170,7 @@ export const recurringTasksRepository = {
   },
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "RECURRING_TASK", id, "delete");
       const before = await tx.recurringTask.findUniqueOrThrow({ where: { id } });
 
       await tx.recurringTask.delete({ where: { id } });

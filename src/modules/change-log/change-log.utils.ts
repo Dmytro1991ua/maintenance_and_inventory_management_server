@@ -32,7 +32,7 @@ const redact = ({ field, oldValue, newValue }: FieldChange): FieldChange => ({
   newValue: newValue === null ? null : REDACTED_VALUE,
 });
 
-// `after` is the data being saved, not the returned row, which may omit audited fields.
+// `after` is the data being saved, or the saved row if its select has every audited field.
 export const buildChanges = (
   entityType: ChangeLogEntity,
   action: ChangeLogAction,
