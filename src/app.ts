@@ -5,6 +5,7 @@
 import "./modules/asset-downtimes/asset-downtimes.openapi";
 import "./modules/assets/assets.openapi";
 import "./modules/auth/auth.openapi";
+import "./modules/change-log/change-log.openapi";
 import "./modules/checklist-templates/checklist-templates.openapi";
 import "./modules/dashboard/dashboard.openapi";
 import "./modules/inventory/inventory.openapi";
@@ -38,6 +39,7 @@ import {
 } from "./middleware";
 import assetsRouter from "./modules/assets/assets.routes";
 import authRouter from "./modules/auth/auth.routes";
+import changeLogRouter from "./modules/change-log/change-log.routes";
 import checklistTemplatesRouter from "./modules/checklist-templates/checklist-templates.routes";
 import dashboardRouter from "./modules/dashboard/dashboard.routes";
 import inventoryRouter from "./modules/inventory/inventory.routes";
@@ -84,6 +86,7 @@ app.use(`${API_PREFIX}/work-order-requests`, workOrderRequestsRouter);
 app.use(`${API_PREFIX}/inventory`, inventoryRouter);
 app.use(`${API_PREFIX}/meters`, metersRouter);
 app.use(`${API_PREFIX}/recurring-tasks`, recurringTasksRouter);
+app.use(`${API_PREFIX}/change-log`, changeLogRouter);
 app.use(`${API_PREFIX}/reorders`, reordersRouter);
 app.use(`${API_PREFIX}/reports`, reportsRouter);
 app.use(`${API_PREFIX}/tasks`, tasksRouter);
