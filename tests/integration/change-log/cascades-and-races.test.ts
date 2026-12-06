@@ -245,6 +245,33 @@ describe("change log — a delete that outlasts a 5 second transaction", () => {
   );
 });
 
+describe("change log — deactivating and deleting the same user at once", () => {
+  // Both take the user's lock and their tasks' locks; in opposite orders they deadlock.
+  it("should always let the delete finish and leave the task unassigned once", async () => {
+    const admin = await createAdminUser();
+
+    for (let round = 0; round < 10; round++) {
+      const tech = await createTechnicianUser();
+      const task = await createTestTask({ title: `Round ${round}`, assignedTo: tech.id });
+
+      const [, deleted] = await Promise.all([
+        request(app)
+          .patch(`/api/v1/users/${tech.id}/status`)
+          .set(asUser(admin))
+          .send({ status: "INACTIVE" }),
+        request(app).delete(`/api/v1/users/${tech.id}`).set(asUser(admin)),
+      ]);
+
+      expect(deleted.status).toBe(204);
+      expect(
+        (await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).assignedTo,
+      ).toBeNull();
+
+      expect(await prisma.changeLog.count({ where: { entityId: task.id } })).toBe(1);
+    }
+  }, 60000);
+});
+
 describe("change log — a warranty date sent with a time of day", () => {
   it("should record nothing, since only the date is stored", async () => {
     const manager = await createManagerUser();

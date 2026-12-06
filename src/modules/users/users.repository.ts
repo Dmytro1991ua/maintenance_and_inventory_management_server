@@ -147,6 +147,9 @@ export const usersRepository = {
   // Deactivates and releases their open tasks (in-progress ones reopen) and schedule assignments.
   deactivate: (id: string) =>
     prisma.$transaction(async (tx) => {
+      // User first, then their tasks: the order a delete takes, so the two can't deadlock.
+      await changeLogRepository.lock(tx, "USER", id, "update");
+
       const select = { id: true, title: true };
       const released = await tx.task.updateManyAndReturn({
         where: { assignedTo: id, status: TaskStatus.IN_PROGRESS },
