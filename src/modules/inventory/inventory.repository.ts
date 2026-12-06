@@ -1,6 +1,7 @@
 import { prisma } from "../../config";
 import { Prisma } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages, resolveSortField } from "../../utils";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   INVENTORY_ENTITY_ALLOWED_SORT_FIELDS,
   INVENTORY_ENTITY_DEFAULT_SORT_FIELD,
@@ -17,6 +18,27 @@ import {
 } from "./inventory.schemas";
 import type { InventoryItemDTO } from "./inventory.types";
 import { buildInventoryWhere, buildRawWhere } from "./inventory.utils";
+
+const updateAndRecord = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  data: Prisma.InventoryItemUpdateInput,
+) => {
+  await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "update");
+  const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
+  const item = await tx.inventoryItem.update({ where: { id }, data, select: INVENTORY_SELECT });
+
+  await changeLogRepository.record(tx, {
+    action: "UPDATE",
+    entityType: "INVENTORY_ITEM",
+    entityId: id,
+    entityLabel: item.name,
+    before,
+    after: item,
+  });
+
+  return item;
+};
 
 export const inventoryRepository = {
   findAll: async (query: InventoryQuery) => {
@@ -143,28 +165,42 @@ export const inventoryRepository = {
       FROM inventory_items
       WHERE ${LOW_STOCK_CONDITION}
     `,
-  create: async (data: CreateInventoryItem) =>
-    prisma.inventoryItem.create({
-      data,
-      select: INVENTORY_SELECT,
+  create: (data: CreateInventoryItem) =>
+    prisma.$transaction(async (tx) => {
+      const item = await tx.inventoryItem.create({ data, select: INVENTORY_SELECT });
+
+      await changeLogRepository.record(tx, {
+        action: "CREATE",
+        entityType: "INVENTORY_ITEM",
+        entityId: item.id,
+        entityLabel: item.name,
+        after: item,
+      });
+
+      return item;
     }),
-  update: async (id: string, data: UpdateInventoryItem) =>
-    prisma.inventoryItem.update({
-      where: { id },
-      data,
-      select: INVENTORY_SELECT,
-    }),
-  restock: async (id: string, { quantityToAdd }: RestockInventoryItem) =>
-    prisma.inventoryItem.update({
-      where: { id },
-      data: { quantity: { increment: quantityToAdd } },
-      select: INVENTORY_SELECT,
-    }),
+  update: (id: string, data: UpdateInventoryItem) =>
+    prisma.$transaction((tx) => updateAndRecord(tx, id, data)),
+  restock: (id: string, { quantityToAdd }: RestockInventoryItem) =>
+    prisma.$transaction((tx) =>
+      updateAndRecord(tx, id, { quantity: { increment: quantityToAdd } }),
+    ),
   hasPartUsages: async (id: string): Promise<boolean> => {
     const count = await prisma.taskPartUsage.count({ where: { inventoryItemId: id } });
     return count > 0;
   },
-  delete: async (id: string): Promise<void> => {
-    await prisma.inventoryItem.delete({ where: { id } });
-  },
+  delete: (id: string): Promise<void> =>
+    prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "delete");
+      const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
+
+      await tx.inventoryItem.delete({ where: { id } });
+      await changeLogRepository.record(tx, {
+        action: "DELETE",
+        entityType: "INVENTORY_ITEM",
+        entityId: id,
+        entityLabel: before.name,
+        before,
+      });
+    }),
 };

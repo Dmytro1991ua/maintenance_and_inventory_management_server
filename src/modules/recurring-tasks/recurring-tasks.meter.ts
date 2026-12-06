@@ -1,6 +1,7 @@
 import { env, logger, prisma } from "../../config";
 import { NotificationType } from "../../generated/prisma/client";
 import { addDays } from "../../utils";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import { MAX_METER_READING } from "../meters/meters.constants";
 import { notificationsRepository } from "../notifications/notifications.repository";
 import { ACTIVE_TASK_STATUSES } from "../tasks/tasks.constants";
@@ -37,15 +38,15 @@ export const fireMeterSchedule = async (
   if (intervalReading === null || firstDueReading === null || nextDueReading === null) return null;
 
   const next = nextGridThreshold(firstDueReading, intervalReading, reading);
+  const isNextThresholdUnreachable = next > MAX_METER_READING;
 
   try {
     return await prisma.$transaction(async (tx) => {
       const { count } = await tx.recurringTask.updateMany({
         where: { id: schedule.id, isActive: true, nextDueReading: { lte: reading } },
-        // A threshold past the largest storable reading can never be reached again.
         data: {
           nextDueReading: Math.min(next, MAX_METER_READING),
-          ...(next > MAX_METER_READING && { isActive: false }),
+          ...(isNextThresholdUnreachable && { isActive: false }),
         },
       });
 
@@ -57,6 +58,18 @@ export const fireMeterSchedule = async (
       });
 
       if (openTask) throw new OpenTaskError();
+
+      if (isNextThresholdUnreachable) {
+        await changeLogRepository.record(tx, {
+          action: "UPDATE",
+          entityType: "RECURRING_TASK",
+          entityId: schedule.id,
+          entityLabel: schedule.title,
+          before: { isActive: true },
+          after: { isActive: false },
+          user: null,
+        });
+      }
 
       const task = await createScheduledTask(tx, schedule, {
         dueDate: addDays(new Date(), env.METER_TASK_DUE_DAYS),

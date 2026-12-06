@@ -1,6 +1,7 @@
 import { prisma } from "../../config";
 import { Prisma, ScheduleTrigger } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages } from "../../utils";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   METER_DUE_SOON_PERCENT,
   METER_SCHEDULE_SELECT,
@@ -14,6 +15,43 @@ import type {
 } from "./recurring-tasks.schemas";
 
 type ScheduleOwner = { createdBy: string };
+
+const createAndRecord = (data: Prisma.RecurringTaskUncheckedCreateInput) =>
+  prisma.$transaction(async (tx) => {
+    const schedule = await tx.recurringTask.create({ data, select: RECURRING_TASK_SELECT });
+
+    await changeLogRepository.record(tx, {
+      action: "CREATE",
+      entityType: "RECURRING_TASK",
+      entityId: schedule.id,
+      entityLabel: schedule.title,
+      after: schedule,
+    });
+
+    return schedule;
+  });
+
+const updateAndRecord = (id: string, data: Prisma.RecurringTaskUncheckedUpdateInput) =>
+  prisma.$transaction(async (tx) => {
+    await changeLogRepository.lock(tx, "RECURRING_TASK", id, "update");
+    const before = await tx.recurringTask.findUniqueOrThrow({ where: { id } });
+    const schedule = await tx.recurringTask.update({
+      where: { id },
+      data,
+      select: RECURRING_TASK_SELECT,
+    });
+
+    await changeLogRepository.record(tx, {
+      action: "UPDATE",
+      entityType: "RECURRING_TASK",
+      entityId: id,
+      entityLabel: schedule.title,
+      before,
+      after: schedule,
+    });
+
+    return schedule;
+  });
 
 export const recurringTasksRepository = {
   findAll: async ({ page, limit, isActive }: RecurringTasksQuery) => {
@@ -87,51 +125,39 @@ export const recurringTasksRepository = {
   },
   countByMeter: async (meterId: string): Promise<number> =>
     prisma.recurringTask.count({ where: { meterId } }),
-  create: async (data: CreateTimeRecurringTask & ScheduleOwner) =>
-    prisma.recurringTask.create({
-      data: {
-        title: data.title,
-        description: data.description,
-        priority: data.priority,
-        category: data.category,
-        assignedTo: data.assignedTo,
-        assetId: data.assetId,
-        triggerType: ScheduleTrigger.TIME,
-        intervalDays: data.intervalDays,
-        nextDueAt: data.firstDueAt,
-        createdBy: data.createdBy,
-      },
-      select: RECURRING_TASK_SELECT,
+  create: (data: CreateTimeRecurringTask & ScheduleOwner) =>
+    createAndRecord({
+      title: data.title,
+      description: data.description,
+      priority: data.priority,
+      category: data.category,
+      assignedTo: data.assignedTo,
+      assetId: data.assetId,
+      triggerType: ScheduleTrigger.TIME,
+      intervalDays: data.intervalDays,
+      nextDueAt: data.firstDueAt,
+      createdBy: data.createdBy,
     }),
-  createMeterBased: async (
+  createMeterBased: (
     data: Omit<CreateMeterRecurringTask, "firstDueReading"> &
       ScheduleOwner & { assetId: string; firstDueReading: number },
   ) =>
-    prisma.recurringTask.create({
-      data: {
-        title: data.title,
-        description: data.description,
-        priority: data.priority,
-        category: data.category,
-        assignedTo: data.assignedTo,
-        assetId: data.assetId,
-        triggerType: ScheduleTrigger.METER,
-        meterId: data.meterId,
-        intervalReading: data.intervalReading,
-        firstDueReading: data.firstDueReading,
-        nextDueReading: data.firstDueReading,
-        createdBy: data.createdBy,
-      },
-      select: RECURRING_TASK_SELECT,
+    createAndRecord({
+      title: data.title,
+      description: data.description,
+      priority: data.priority,
+      category: data.category,
+      assignedTo: data.assignedTo,
+      assetId: data.assetId,
+      triggerType: ScheduleTrigger.METER,
+      meterId: data.meterId,
+      intervalReading: data.intervalReading,
+      firstDueReading: data.firstDueReading,
+      nextDueReading: data.firstDueReading,
+      createdBy: data.createdBy,
     }),
-  update: async (id: string, data: UpdateRecurringTask) =>
-    prisma.recurringTask.update({ where: { id }, data, select: RECURRING_TASK_SELECT }),
-  setActive: async (id: string, isActive: boolean) =>
-    prisma.recurringTask.update({
-      where: { id },
-      data: { isActive },
-      select: RECURRING_TASK_SELECT,
-    }),
+  update: (id: string, data: UpdateRecurringTask) => updateAndRecord(id, data),
+  setActive: (id: string, isActive: boolean) => updateAndRecord(id, { isActive }),
   advanceNextDueAt: async (
     id: string,
     intervalDays: number,
@@ -142,7 +168,18 @@ export const recurringTasksRepository = {
     next.setDate(next.getDate() + intervalDays);
     await db.recurringTask.update({ where: { id }, data: { nextDueAt: next } });
   },
-  delete: async (id: string): Promise<void> => {
-    await prisma.recurringTask.delete({ where: { id } });
-  },
+  delete: (id: string): Promise<void> =>
+    prisma.$transaction(async (tx) => {
+      await changeLogRepository.lock(tx, "RECURRING_TASK", id, "delete");
+      const before = await tx.recurringTask.findUniqueOrThrow({ where: { id } });
+
+      await tx.recurringTask.delete({ where: { id } });
+      await changeLogRepository.record(tx, {
+        action: "DELETE",
+        entityType: "RECURRING_TASK",
+        entityId: id,
+        entityLabel: before.title,
+        before,
+      });
+    }),
 };

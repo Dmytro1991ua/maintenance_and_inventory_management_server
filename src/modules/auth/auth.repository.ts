@@ -1,5 +1,6 @@
 import { prisma } from "../../config";
 import { Role, User } from "../../generated/prisma/client";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import { RegisterInput } from "./auth.schemas";
 
 /**
@@ -19,21 +20,42 @@ export const authRepository = {
     return prisma.user.findUnique({ where: { userName } });
   },
 
-  updatePassword: async (id: string, hashedPassword: string): Promise<void> => {
-    await prisma.user.update({ where: { id }, data: { password: hashedPassword } });
-  },
+  updatePassword: (id: string, hashedPassword: string): Promise<void> =>
+    prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUniqueOrThrow({ where: { id } });
 
-  create: (data: RegisterInput, roles?: Role[]): Promise<User> => {
-    return prisma.user.create({
-      data: {
-        userName: data.userName,
-        email: data.email,
-        password: data.password,
-        // Role is never taken from the request — clients must not be able to
-        // self-assign privileges. Admins assign roles via a dedicated endpoint,
-        // or via the invite flow which pre-assigns a role from the invite record.
-        roles: roles ?? ["TECHNICIAN"],
-      },
-    });
-  },
+      await tx.user.update({ where: { id }, data: { password: hashedPassword } });
+      await changeLogRepository.record(tx, {
+        action: "UPDATE",
+        entityType: "USER",
+        entityId: id,
+        entityLabel: before.userName,
+        before,
+        after: { password: hashedPassword },
+        user: { id, userName: before.userName },
+      });
+    }),
+
+  create: (data: RegisterInput, roles?: Role[]): Promise<User> =>
+    prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          userName: data.userName,
+          email: data.email,
+          password: data.password,
+          roles: roles ?? ["TECHNICIAN"],
+        },
+      });
+
+      await changeLogRepository.record(tx, {
+        action: "CREATE",
+        entityType: "USER",
+        entityId: user.id,
+        entityLabel: user.userName,
+        after: user,
+        user: { id: user.id, userName: user.userName },
+      });
+
+      return user;
+    }),
 };
