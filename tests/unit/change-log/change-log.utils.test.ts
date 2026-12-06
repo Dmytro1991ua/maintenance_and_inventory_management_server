@@ -139,6 +139,12 @@ describe("buildChanges", () => {
       ]);
     });
 
+    it("should refuse a money value that is not an amount", () => {
+      expect(() => buildChanges("USER", CREATE, null, { hourlyRate: {} })).toThrow(
+        'Cannot record a object value for "hourlyRate"',
+      );
+    });
+
     it("should refuse a value it cannot store as JSON instead of logging garbage", () => {
       expect(() => buildChanges("TASK", UPDATE, { title: "a" }, { title: { set: "b" } })).toThrow(
         'Cannot record a object value for "title"',

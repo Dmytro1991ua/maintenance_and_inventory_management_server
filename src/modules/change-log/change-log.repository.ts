@@ -35,7 +35,7 @@ type RecordInput = {
   entityLabel?: string | null;
   before?: Row | null;
   after?: Row | null;
-  user?: CurrentUser;
+  user?: CurrentUser | null;
 };
 
 export const changeLogRepository = {
@@ -103,7 +103,7 @@ export const changeLogRepository = {
 
       if (changes.length === 0) return [];
 
-      const user = explicitUser ?? currentUser();
+      const user = explicitUser === undefined ? currentUser() : explicitUser;
 
       return [{ ...entry, changes, userId: user?.id ?? null, userName: user?.userName ?? null }];
     });

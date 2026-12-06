@@ -1,6 +1,7 @@
 import { prisma } from "../../config";
 import { Prisma, TaskStatus } from "../../generated/prisma/client";
 import { addDays, getSkipValue, getTotalPages, resolveSortField } from "../../utils";
+import { CASCADING_DELETE_TRANSACTION } from "../change-log/change-log.constants";
 import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   ACTIVE_TASK_STATUSES,
@@ -140,9 +141,8 @@ export const tasksRepository = {
     });
   },
   create: (data: CreateTask) => prisma.$transaction((tx) => createAndRecord(tx, data)),
-  // `db` lets a schedule generate its task inside the caller's transaction.
-  createFromSchedule: (data: CreateTaskInput, db: Prisma.TransactionClient = prisma) =>
-    createAndRecord(db, data),
+  createFromSchedule: (data: CreateTaskInput, tx: Prisma.TransactionClient) =>
+    createAndRecord(tx, data),
   // `reminderSentAt` is an internal field (not part of UpdateTask): the service
   // resets it to null when a task is rescheduled, re-arming the due-soon reminder.
   update: (id: string, data: UpdateTask & { reminderSentAt?: Date | null }) =>
@@ -257,5 +257,5 @@ export const tasksRepository = {
         downtimes.map((downtime) => ({ id: downtime.id, title: downtime.asset.name })),
         { before: { taskId: id }, after: { taskId: null } },
       );
-    }),
+    }, CASCADING_DELETE_TRANSACTION),
 };

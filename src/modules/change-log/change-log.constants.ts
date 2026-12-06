@@ -25,8 +25,15 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "model",
     "installDate",
     "warrantyExpiresAt",
-  ],
-  ASSET_DOWNTIME: ["assetId", "reason", "startedAt", "endedAt", "note", "taskId"],
+  ] satisfies Prisma.AssetScalarFieldEnum[],
+  ASSET_DOWNTIME: [
+    "assetId",
+    "reason",
+    "startedAt",
+    "endedAt",
+    "note",
+    "taskId",
+  ] satisfies Prisma.AssetDowntimeScalarFieldEnum[],
   TASK: [
     "title",
     "description",
@@ -37,8 +44,15 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "dueDate",
     "assetId",
     "cancellationReason",
-  ],
-  TASK_TIME_ENTRY: ["taskId", "userId", "minutes", "workedOn", "note", "hourlyRate"],
+  ] satisfies Prisma.TaskScalarFieldEnum[],
+  TASK_TIME_ENTRY: [
+    "taskId",
+    "userId",
+    "minutes",
+    "workedOn",
+    "note",
+    "hourlyRate",
+  ] satisfies Prisma.TaskTimeEntryScalarFieldEnum[],
   RECURRING_TASK: [
     "title",
     "description",
@@ -53,8 +67,15 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "firstDueReading",
     "assetId",
     "isActive",
-  ],
-  USER: ["userName", "email", "roles", "status", "hourlyRate", "password"],
+  ] satisfies Prisma.RecurringTaskScalarFieldEnum[],
+  USER: [
+    "userName",
+    "email",
+    "roles",
+    "status",
+    "hourlyRate",
+    "password",
+  ] satisfies Prisma.UserScalarFieldEnum[],
   INVENTORY_ITEM: [
     "name",
     "serialNumber",
@@ -65,8 +86,11 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "reorderQuantity",
     "supplier",
     "unitCost",
-  ],
+  ] satisfies Prisma.InventoryItemScalarFieldEnum[],
 };
+
+// A delete records every row it erases or unlinks, so its time grows with the history.
+export const CASCADING_DELETE_TRANSACTION = { timeout: 30_000 };
 
 export const MONEY_FIELDS: ReadonlySet<string> = new Set(["unitCost", "hourlyRate"]);
 

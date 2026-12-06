@@ -2,6 +2,7 @@ import { prisma } from "../../config";
 import { AssetStatus, TaskStatus } from "../../generated/prisma/client";
 import { addDays, getSkipValue, getTotalPages, resolveSortField, startOfUtcDay } from "../../utils";
 import { assetDowntimesRepository } from "../asset-downtimes/asset-downtimes.repository";
+import { CASCADING_DELETE_TRANSACTION } from "../change-log/change-log.constants";
 import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   ASSET_ENTITY_ALLOWED_SORT_FIELDS,
@@ -205,5 +206,5 @@ export const assetsRepository = {
 
       await changeLogRepository.recordEach(tx, "TASK", tasks, unlinked);
       await changeLogRepository.recordEach(tx, "RECURRING_TASK", schedules, unlinked);
-    }),
+    }, CASCADING_DELETE_TRANSACTION),
 };

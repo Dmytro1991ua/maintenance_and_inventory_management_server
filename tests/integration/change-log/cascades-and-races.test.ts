@@ -173,6 +173,78 @@ describe("change log — a delete that touches very many rows", () => {
   }, 60000);
 });
 
+describe("change log — a delete that outlasts a 5 second transaction", () => {
+  const HUGE = 40000;
+  const TEST_TIMEOUT = 120000;
+
+  const logHugeTimeFor = (taskId: string, userId: string) =>
+    prisma.taskTimeEntry.createMany({
+      data: Array.from({ length: HUGE }, (_, i) => ({
+        taskId,
+        userId,
+        minutes: 30,
+        workedOn: new Date(Date.UTC(2020, 0, 1) + i * 86_400_000),
+      })),
+    });
+
+  it(
+    "should delete an asset with a huge downtime history",
+    async () => {
+      const admin = await createAdminUser();
+      const asset = await createTestAsset();
+
+      await prisma.assetDowntime.createMany({
+        data: Array.from({ length: HUGE }, (_, i) => ({
+          assetId: asset.id,
+          reason: "PLANNED" as const,
+          startedAt: new Date(Date.UTC(2020, 0, 1, 0, i * 2)),
+          endedAt: new Date(Date.UTC(2020, 0, 1, 0, i * 2 + 1)),
+        })),
+      });
+
+      const response = await request(app).delete(`/api/v1/assets/${asset.id}`).set(asUser(admin));
+
+      expect(response.status).toBe(204);
+      expect(await entriesOf("ASSET_DOWNTIME")).toHaveLength(HUGE);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "should delete a task with a huge logged-time history",
+    async () => {
+      const admin = await createAdminUser();
+      const tech = await createTechnicianUser();
+      const task = await createTestTask({ status: "DONE" });
+
+      await logHugeTimeFor(task.id, tech.id);
+
+      const response = await request(app).delete(`/api/v1/tasks/${task.id}`).set(asUser(admin));
+
+      expect(response.status).toBe(204);
+      expect(await entriesOf("TASK_TIME_ENTRY")).toHaveLength(HUGE);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "should delete a user with a huge logged-time history",
+    async () => {
+      const admin = await createAdminUser();
+      const tech = await createTechnicianUser();
+      const task = await createTestTask({ status: "DONE" });
+
+      await logHugeTimeFor(task.id, tech.id);
+
+      const response = await request(app).delete(`/api/v1/users/${tech.id}`).set(asUser(admin));
+
+      expect(response.status).toBe(204);
+      expect(await entriesOf("TASK_TIME_ENTRY")).toHaveLength(HUGE);
+    },
+    TEST_TIMEOUT,
+  );
+});
+
 describe("change log — a warranty date sent with a time of day", () => {
   it("should record nothing, since only the date is stored", async () => {
     const manager = await createManagerUser();

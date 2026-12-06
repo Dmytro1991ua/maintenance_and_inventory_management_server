@@ -13,17 +13,27 @@ type JsonValue = string | number | boolean | null | JsonValue[];
 
 export type FieldChange = { field: string; oldValue: JsonValue; newValue: JsonValue };
 
+const buildUnstorableError = (field: string, value: unknown): Error =>
+  new Error(`Cannot record a ${typeof value} value for "${field}"`);
+
+const normalizeMoney = (field: string, value: unknown): string => {
+  if (typeof value === "string" || typeof value === "number" || value instanceof Prisma.Decimal) {
+    return new Prisma.Decimal(value).toFixed(2);
+  }
+
+  throw buildUnstorableError(field, value);
+};
+
 const normalize = (field: string, value: unknown): JsonValue => {
   if (value === null || value === undefined) return null;
-  if (MONEY_FIELDS.has(field))
-    return new Prisma.Decimal(value as string | number | Prisma.Decimal).toFixed(2);
+  if (MONEY_FIELDS.has(field)) return normalizeMoney(field, value);
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value)) return value.map((item) => normalize(field, item));
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
   }
 
-  throw new Error(`Cannot record a ${typeof value} value for "${field}"`);
+  throw buildUnstorableError(field, value);
 };
 
 const redact = ({ field, oldValue, newValue }: FieldChange): FieldChange => ({

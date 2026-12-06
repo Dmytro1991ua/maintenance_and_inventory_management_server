@@ -1,6 +1,7 @@
 import { prisma } from "../../config";
 import { Prisma, Role, TaskStatus, UserStatus } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages, resolveSortField } from "../../utils";
+import { CASCADING_DELETE_TRANSACTION } from "../change-log/change-log.constants";
 import { changeLogRepository } from "../change-log/change-log.repository";
 import { ACTIVE_TASK_STATUSES } from "../tasks/tasks.constants";
 import {
@@ -241,5 +242,5 @@ export const usersRepository = {
         before,
       });
       await tx.user.delete({ where: { id } });
-    }),
+    }, CASCADING_DELETE_TRANSACTION),
 };

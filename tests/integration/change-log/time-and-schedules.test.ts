@@ -3,13 +3,16 @@ import request from "supertest";
 import app from "../../../src/app";
 import { prisma } from "../../../src/config";
 import { generateRecurringTasks } from "../../../src/jobs/cron/tasks/generateRecurringTasks";
+import { MAX_METER_READING } from "../../../src/modules/meters/meters.constants";
 import { changeLogRepository } from "../../../src/modules/change-log/change-log.repository";
+import { sweepMeterSchedules } from "../../../src/modules/recurring-tasks/recurring-tasks.meter";
 import {
   asUser,
   createAdminUser,
   createManagerUser,
   createTechnicianUser,
   createTestMeter,
+  createTestMeterSchedule,
   createTestRecurringTask,
   createTestTask,
   onlyEntry,
@@ -262,5 +265,72 @@ describe("change log — recurring schedules", () => {
       (await prisma.recurringTask.findUniqueOrThrow({ where: { id: schedule.id } })).isActive,
     ).toBe(true);
     expect(await prisma.changeLog.count()).toBe(0);
+  });
+});
+
+describe("change log — a meter schedule that switches itself off", () => {
+  // The next threshold would be past the largest storable reading.
+  const lastFiringSchedule = async () => {
+    const meter = await createTestMeter({ currentReading: 300 });
+
+    return createTestMeterSchedule({
+      title: "Final service",
+      meterId: meter.id,
+      intervalReading: MAX_METER_READING,
+    });
+  };
+
+  const switchedOff = [{ field: "isActive", oldValue: true, newValue: false }];
+
+  it("should record it with no user when the nightly sweep fires it", async () => {
+    const schedule = await lastFiringSchedule();
+
+    await sweepMeterSchedules();
+
+    expect(await onlyEntry("RECURRING_TASK")).toMatchObject({
+      action: "UPDATE",
+      entityId: schedule.id,
+      entityLabel: "Final service",
+      userId: null,
+      userName: null,
+      changes: switchedOff,
+    });
+  });
+
+  it("should record it with no user when a reading fires it", async () => {
+    const tech = await createTechnicianUser();
+    const schedule = await lastFiringSchedule();
+
+    const response = await request(app)
+      .post(`/api/v1/meters/${schedule.meterId}/readings`)
+      .set(asUser(tech))
+      .send({ value: 400 });
+
+    expect(response.status).toBe(201);
+    expect(await onlyEntry("RECURRING_TASK")).toMatchObject({
+      userId: null,
+      changes: switchedOff,
+    });
+  });
+
+  it("should record nothing when an open task holds the schedule back", async () => {
+    const schedule = await lastFiringSchedule();
+
+    const task = await createTestTask();
+
+    await prisma.task.update({ where: { id: task.id }, data: { recurringTaskId: schedule.id } });
+    await sweepMeterSchedules();
+
+    expect(await prisma.changeLog.count()).toBe(0);
+  });
+
+  it("should record nothing for a firing that leaves the schedule on", async () => {
+    const meter = await createTestMeter({ currentReading: 300 });
+
+    await createTestMeterSchedule({ meterId: meter.id });
+    await sweepMeterSchedules();
+
+    expect(await prisma.changeLog.count({ where: { entityType: "TASK" } })).toBe(1);
+    expect(await prisma.changeLog.count({ where: { entityType: "RECURRING_TASK" } })).toBe(0);
   });
 });
