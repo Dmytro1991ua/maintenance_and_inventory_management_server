@@ -1,5 +1,7 @@
 // Post-deploy smoke check: health, login, then two read-only change-log calls.
 // Reads SMOKE_BASE_URL, SMOKE_EMAIL and SMOKE_PASSWORD from the environment.
+// SMOKE_EXPECTED_SHA (optional) is the deployed commit: /health must report it, so the check
+// can't pass against the previous release while it is still serving traffic.
 // Prints only step names and status codes, never tokens or response bodies.
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -20,11 +22,19 @@ const requireEnv = (name) => {
 const baseUrl = requireEnv("SMOKE_BASE_URL").replace(/\/+$/, "");
 const email = requireEnv("SMOKE_EMAIL");
 const password = requireEnv("SMOKE_PASSWORD");
+const expectedSha = process.env.SMOKE_EXPECTED_SHA;
 
 const fail = (message) => {
   console.error(`FAIL: ${message}`);
   process.exit(1);
 };
+
+// The password is sent in the login call, so never over plain HTTP (except to this machine).
+const { protocol, hostname } = new URL(baseUrl);
+
+if (protocol !== "https:" && hostname !== "localhost") {
+  fail("SMOKE_BASE_URL must use https://");
+}
 
 const request = (path, { method = "GET", headers = {}, body } = {}) =>
   fetch(`${baseUrl}${path}`, {
@@ -44,19 +54,24 @@ const readJson = async (response) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// The platform reports the deploy as successful just before traffic can switch over, so retry.
+// Retries until the new release answers: the old one may still be serving at first.
 const checkHealth = async () => {
   for (let attempt = 1; attempt <= HEALTH_ATTEMPTS; attempt++) {
     try {
       const response = await request("/health");
       const json = await readJson(response);
 
-      if (response.status === 200 && json?.data?.status === "ok") {
-        console.log("PASS: GET /health -> 200");
+      const isHealthy = response.status === 200 && json?.data?.status === "ok";
+      const isExpectedRelease = !expectedSha || json?.data?.commit === expectedSha;
+
+      if (isHealthy && isExpectedRelease) {
+        console.log(`PASS: GET /health -> 200${expectedSha ? " (expected commit)" : ""}`);
         return;
       }
 
-      console.log(`attempt ${attempt}: GET /health -> ${response.status}`);
+      console.log(
+        `attempt ${attempt}: GET /health -> ${response.status}${isHealthy ? " (a different commit)" : ""}`,
+      );
     } catch (error) {
       console.log(`attempt ${attempt}: GET /health -> ${error.name}`);
     }
@@ -64,7 +79,7 @@ const checkHealth = async () => {
     if (attempt < HEALTH_ATTEMPTS) await sleep(HEALTH_RETRY_DELAY_MS);
   }
 
-  fail("GET /health never returned 200 with status ok");
+  fail("GET /health never returned 200 with status ok and the expected commit");
 };
 
 const login = async () => {
