@@ -13,6 +13,8 @@ const envSchema = z.object({
   REFRESH_TOKEN_EXPIRES_IN: z.string().default("1d"),
   ALLOWED_ORIGINS: z.string().default("http://localhost:3000"),
   APP_URL: z.url().default("http://localhost:5173"),
+  // Set by Railway on GitHub deploys; /health reports it so a deploy check knows which release answered.
+  RAILWAY_GIT_COMMIT_SHA: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   TASK_REMINDER_LEAD_DAYS: z.coerce.number().int().min(1).max(30).default(3),
   // Days a meter-triggered PM task is given before it counts as overdue.

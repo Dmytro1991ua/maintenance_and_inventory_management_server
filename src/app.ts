@@ -70,7 +70,7 @@ app.use(urlencodedSizeLimit);
 app.use(cookieParser());
 
 app.get("/health", (_req, res) => {
-  res.json({ success: true, data: { status: "ok" } });
+  res.json({ success: true, data: { status: "ok", commit: env.RAILWAY_GIT_COMMIT_SHA ?? null } });
 });
 
 const openApiDocument = generateOpenApiDocument();
