@@ -2,6 +2,8 @@ import { ErrorResponseSchema, registry } from "../../config/openapi";
 import {
   AssetReliabilityResponseSchema,
   AssetReportQuerySchema,
+  MaintenanceComplianceQuerySchema,
+  MaintenanceComplianceResponseSchema,
   SpendQuerySchema,
   SpendResponseSchema,
   TechnicianWorkloadQuerySchema,
@@ -91,6 +93,30 @@ registry.registerPath({
     },
     400: {
       description: "Invalid range (`from` after `to`)",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: "ADMIN or MANAGER role required",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/reports/maintenance-compliance",
+  description:
+    "Was scheduled maintenance done on time? Counts the tasks created by maintenance schedules whose due day (the later of due date and creation) falls in the range. On time = completed by the end of the third day after the due day; late = completed after that; missed = not completed and that deadline has passed; stillOpen = deadline not reached, left out of onTimePercent. Cancelled tasks, tasks completed before completion times were recorded, and tasks whose schedule was deleted are not counted. Rows are per asset or technician (current assignee), worst first. Days are UTC; a plain-date 'to' includes that whole day. Defaults to the last 90 days. ADMIN/MANAGER only.",
+  tags: ["Reports"],
+  security: bearerAuth,
+  request: { query: MaintenanceComplianceQuerySchema },
+  responses: {
+    200: {
+      description: "Overall figures and one row per asset or technician",
+      content: { "application/json": { schema: MaintenanceComplianceResponseSchema } },
+    },
+    400: {
+      description: "Invalid query, e.g. 'from' after 'to'",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
     403: {

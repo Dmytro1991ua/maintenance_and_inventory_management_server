@@ -3,6 +3,7 @@ import { getTotalPages, MS_PER_DAY } from "../../utils";
 import { reportsRepository } from "./reports.repository";
 import type {
   AssetReportQuery,
+  MaintenanceComplianceQuery,
   SpendQuery,
   TechnicianWorkloadQuery,
   ThroughputGranularity,
@@ -11,6 +12,9 @@ import type {
 
 const DEFAULT_RANGE_DAYS = 84; // 12 weeks
 const DEFAULT_SPEND_RANGE_DAYS = 365;
+
+const DEFAULT_COMPLIANCE_RANGE_DAYS = 90;
+const ALLOWED_DAYS_AFTER_DUE_DAY = 3;
 
 const round1 = (n: number | null): number | null => (n == null ? null : Math.round(n * 10) / 10);
 
@@ -74,6 +78,29 @@ export const reportsService = {
     const labor = { summary: laborSummary, series: laborSeries };
 
     return { from, to, groupBy: query.groupBy, summary, series, bySupplier, byCategory, labor };
+  },
+
+  getMaintenanceCompliance: async (query: MaintenanceComplianceQuery) => {
+    const { groupBy, page, limit } = query;
+    const to = query.to ?? new Date();
+    const from = query.from ?? new Date(to.getTime() - DEFAULT_COMPLIANCE_RANGE_DAYS * MS_PER_DAY);
+
+    if (from > to) {
+      throw new BadRequestError("`from` must be on or before `to`");
+    }
+
+    const range = { from, to, allowedDelayDays: ALLOWED_DAYS_AFTER_DUE_DAY };
+
+    const [summary, rows, total] = await Promise.all([
+      reportsRepository.getComplianceSummary(range),
+      reportsRepository.getComplianceRows(range, query),
+      reportsRepository.countComplianceRows(range, groupBy),
+    ]);
+
+    return {
+      data: { from, to, groupBy, allowedDelayDays: ALLOWED_DAYS_AFTER_DUE_DAY, summary, rows },
+      meta: { total, page, limit, pages: getTotalPages(total, limit) },
+    };
   },
 
   getThroughput: async (query: ThroughputQuery) => {

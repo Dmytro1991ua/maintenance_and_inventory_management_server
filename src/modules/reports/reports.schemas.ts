@@ -71,6 +71,18 @@ export const SpendQuerySchema = z
   })
   .openapi("SpendQuery");
 
+export const COMPLIANCE_GROUPINGS = ["asset", "technician"] as const;
+
+export const MaintenanceComplianceQuerySchema = z
+  .object({
+    from: z.coerce.date().optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
+    to: RangeEnd("2026-03-31"),
+    groupBy: z.enum(COMPLIANCE_GROUPINGS).default("asset"),
+    page: z.coerce.number().int().min(1).default(1).openapi({ example: 1 }),
+    limit: z.coerce.number().int().min(1).max(100).default(20).openapi({ example: 20 }),
+  })
+  .openapi("MaintenanceComplianceQuery");
+
 // — Response schemas — documentation only ——————————————————————————————————
 
 export const AssetReliabilityRowSchema = z
@@ -208,6 +220,41 @@ export const SpendResponseSchema = z
   })
   .openapi("SpendResponse");
 
+const ComplianceFiguresSchema = z.object({
+  onTime: z.number().int().openapi({ example: 38 }),
+  late: z.number().int().openapi({ example: 5 }),
+  missed: z.number().int().openapi({ example: 2 }),
+  stillOpen: z.number().int().openapi({ example: 4 }),
+  onTimePercent: z.number().nullable().openapi({ example: 84.4 }),
+});
+
+export const MaintenanceComplianceResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({
+      from: z.iso.datetime(),
+      to: z.iso.datetime(),
+      groupBy: z.enum(COMPLIANCE_GROUPINGS),
+      allowedDelayDays: z.number().int().openapi({ example: 3 }),
+      summary: ComplianceFiguresSchema,
+      rows: z.array(
+        ComplianceFiguresSchema.extend({
+          id: z.uuid().nullable().openapi({ description: "null = no asset / unassigned" }),
+          name: z.string().nullable(),
+        }),
+      ),
+    }),
+    meta: z.object({
+      total: z.number(),
+      page: z.number(),
+      limit: z.number(),
+      pages: z.number(),
+    }),
+  })
+  .openapi("MaintenanceComplianceResponse");
+
+export type ComplianceGrouping = (typeof COMPLIANCE_GROUPINGS)[number];
+export type MaintenanceComplianceQuery = z.infer<typeof MaintenanceComplianceQuerySchema>;
 export type AssetReportSortField = (typeof ASSET_REPORT_SORT_FIELDS)[number];
 export type AssetReportQuery = z.infer<typeof AssetReportQuerySchema>;
 export type TechnicianWorkloadSortField = (typeof TECHNICIAN_WORKLOAD_SORT_FIELDS)[number];
