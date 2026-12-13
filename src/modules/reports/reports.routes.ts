@@ -5,6 +5,7 @@ import { asyncHandler, authenticate, authorize, validateQuery } from "../../midd
 import { reportsController } from "./reports.controller";
 import {
   AssetReportQuerySchema,
+  MaintenanceComplianceQuerySchema,
   SpendQuerySchema,
   TechnicianWorkloadQuerySchema,
   ThroughputQuerySchema,
@@ -50,6 +51,18 @@ router.get(
   managers,
   validateQuery(ThroughputQuerySchema),
   asyncHandler(reportsController.getThroughput),
+);
+
+/**
+ * GET /api/v1/reports/maintenance-compliance
+ * ADMIN + MANAGER — was scheduled maintenance done on time, per asset or technician.
+ */
+router.get(
+  "/maintenance-compliance",
+  authenticate,
+  managers,
+  validateQuery(MaintenanceComplianceQuerySchema),
+  asyncHandler(reportsController.getMaintenanceCompliance),
 );
 
 /**

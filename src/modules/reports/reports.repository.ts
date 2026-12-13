@@ -4,6 +4,8 @@ import { getSkipValue } from "../../utils";
 import type {
   AssetReportQuery,
   AssetReportSortField,
+  ComplianceGrouping,
+  MaintenanceComplianceQuery,
   TechnicianWorkloadQuery,
   TechnicianWorkloadSortField,
   ThroughputGranularity,
@@ -120,6 +122,69 @@ const buildTechnicianWorkloadWhere = (query: TechnicianWorkloadQuery): Prisma.Sq
 
   return Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}`;
 };
+
+type ComplianceRange = { from: Date; to: Date; allowedDelayDays: number };
+
+// The daily job creates calendar tasks after their due time, so none is due before it exists.
+const selectScheduledTaskOutcomes = ({ from, to, allowedDelayDays }: ComplianceRange): Prisma.Sql =>
+  Prisma.sql`
+    SELECT
+      t."assetId",
+      t."assignedTo",
+      CASE
+        WHEN t.status = 'DONE' AND t."completedAt" < d.deadline THEN 'onTime'
+        WHEN t.status = 'DONE' THEN 'late'
+        WHEN ${UTC_NOW} < d.deadline THEN 'stillOpen'
+        ELSE 'missed'
+      END AS outcome
+    FROM tasks t
+    CROSS JOIN LATERAL (SELECT GREATEST(t."dueDate", t."createdAt") AS "dueAt") b
+    CROSS JOIN LATERAL (
+      SELECT date_trunc('day', b."dueAt") + make_interval(days => ${allowedDelayDays}::int + 1) AS deadline
+    ) d
+    WHERE t."recurringTaskId" IS NOT NULL
+      AND t.status <> 'CANCELLED'
+      -- Finished before completion times were recorded: on time or late is unknown.
+      AND NOT (t.status = 'DONE' AND t."completedAt" IS NULL)
+      -- Bound as-is: a ::timestamptz cast would shift the range by the session's UTC offset.
+      AND b."dueAt" BETWEEN ${from} AND ${to}`;
+
+const COMPLIANCE_FIGURES = Prisma.sql`
+  COUNT(*) FILTER (WHERE s.outcome = 'onTime')::int    AS "onTime",
+  COUNT(*) FILTER (WHERE s.outcome = 'late')::int      AS late,
+  COUNT(*) FILTER (WHERE s.outcome = 'missed')::int    AS missed,
+  COUNT(*) FILTER (WHERE s.outcome = 'stillOpen')::int AS "stillOpen",
+  ROUND(
+    100.0 * COUNT(*) FILTER (WHERE s.outcome = 'onTime')
+      / NULLIF(COUNT(*) FILTER (WHERE s.outcome <> 'stillOpen'), 0),
+    1
+  )::float                                             AS "onTimePercent"`;
+
+const COMPLIANCE_GROUPS: Record<
+  ComplianceGrouping,
+  { key: Prisma.Sql; join: Prisma.Sql; name: Prisma.Sql }
+> = {
+  asset: {
+    key: Prisma.sql`s."assetId"`,
+    join: Prisma.sql`LEFT JOIN assets g ON g.id = s."assetId"`,
+    name: Prisma.sql`g.name`,
+  },
+  technician: {
+    key: Prisma.sql`s."assignedTo"`,
+    join: Prisma.sql`LEFT JOIN users g ON g.id = s."assignedTo"`,
+    name: Prisma.sql`g."userName"`,
+  },
+};
+
+type ComplianceFigures = {
+  onTime: number;
+  late: number;
+  missed: number;
+  stillOpen: number;
+  onTimePercent: number | null;
+};
+
+type ComplianceRow = ComplianceFigures & { id: string | null; name: string | null };
 
 type AssetReliabilityRow = {
   id: string;
@@ -478,6 +543,42 @@ export const reportsRepository = {
       ORDER BY ${orderColumn} ${orderDir} NULLS LAST, u."userName" ASC, u.id ASC
       LIMIT ${query.limit}
       OFFSET ${skip}
+    `;
+  },
+
+  getComplianceSummary: async (range: ComplianceRange): Promise<ComplianceFigures> => {
+    const rows = await prisma.$queryRaw<[ComplianceFigures]>`
+      SELECT ${COMPLIANCE_FIGURES} FROM (${selectScheduledTaskOutcomes(range)}) s
+    `;
+
+    return rows[0];
+  },
+
+  countComplianceRows: async (range: ComplianceRange, groupBy: ComplianceGrouping) => {
+    const { key } = COMPLIANCE_GROUPS[groupBy];
+
+    const rows = await prisma.$queryRaw<[{ count: number }]>`
+      SELECT COUNT(*)::int AS count
+      FROM (SELECT 1 FROM (${selectScheduledTaskOutcomes(range)}) s GROUP BY ${key}) grouped
+    `;
+
+    return rows[0].count;
+  },
+
+  getComplianceRows: (
+    range: ComplianceRange,
+    { groupBy, page, limit }: Pick<MaintenanceComplianceQuery, "groupBy" | "page" | "limit">,
+  ): Promise<ComplianceRow[]> => {
+    const { key, join, name } = COMPLIANCE_GROUPS[groupBy];
+
+    return prisma.$queryRaw<ComplianceRow[]>`
+      SELECT ${key} AS id, ${name} AS name, ${COMPLIANCE_FIGURES}
+      FROM (${selectScheduledTaskOutcomes(range)}) s
+      ${join}
+      GROUP BY ${key}, ${name}
+      ORDER BY "onTimePercent" ASC NULLS LAST, ${name} ASC NULLS LAST, ${key}
+      LIMIT ${limit}
+      OFFSET ${getSkipValue(page, limit)}
     `;
   },
 };
