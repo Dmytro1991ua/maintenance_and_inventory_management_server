@@ -43,6 +43,10 @@ const WRITE_SITES: Record<string, Site> = {
     "stock added on receipt, recorded on the reorder",
   ),
 
+  "modules/suppliers/suppliers.repository.ts::supplier.create": site(1),
+  "modules/suppliers/suppliers.repository.ts::supplier.update": site(1),
+  "modules/suppliers/suppliers.repository.ts::supplier.delete": site(1),
+
   "modules/task-time-entries/task-time-entries.repository.ts::taskTimeEntry.create": site(1),
   "modules/task-time-entries/task-time-entries.repository.ts::taskTimeEntry.delete": site(1),
 
@@ -139,7 +143,8 @@ const findSqlTemplates = (text: string): string[] =>
     return text[index] === "`" ? [readTemplate(text, index).sql] : [];
   });
 
-const AUDITED_MODELS = "asset|assetDowntime|task|taskTimeEntry|recurringTask|user|inventoryItem";
+const AUDITED_MODELS =
+  "asset|assetDowntime|task|taskTimeEntry|recurringTask|user|inventoryItem|supplier";
 const WRITE_CALL = new RegExp(
   `\\.(${AUDITED_MODELS})\\.(create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert|delete|deleteMany)\\b`,
   "g",

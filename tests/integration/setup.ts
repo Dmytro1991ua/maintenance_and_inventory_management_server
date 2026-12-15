@@ -20,6 +20,7 @@ beforeEach(async () => {
   await prisma.asset.deleteMany();
   await prisma.reorder.deleteMany();
   await prisma.inventoryItem.deleteMany();
+  await prisma.supplier.deleteMany();
   await prisma.userInvite.deleteMany();
   await prisma.user.deleteMany();
   await prisma.checklistTemplate.deleteMany();

@@ -5,6 +5,7 @@ export { createTestInvite } from "./invite.helpers";
 export { createTestMeter } from "./meter.helpers";
 export { createTestMeterSchedule, createTestRecurringTask } from "./recurring-task.helpers";
 export { createTestNotification } from "./notification.helpers";
+export { createTestSupplier } from "./supplier.helpers";
 export { createTestTask } from "./task.helpers";
 export { createTestTaskComment } from "./task-comment.helpers";
 export { createTestWorkOrderRequest } from "./work-order-request.helpers";

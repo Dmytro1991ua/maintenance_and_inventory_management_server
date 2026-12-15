@@ -14,6 +14,7 @@ type CreateTestInventoryItemOptions = Partial<
     | "reorderPoint"
     | "reorderQuantity"
     | "supplier"
+    | "supplierId"
   >
 > & {
   // Accept money as a string for ergonomics; Prisma coerces it to Decimal.
@@ -33,6 +34,7 @@ export const createTestInventoryItem = (
       ...(options.reorderPoint !== undefined && { reorderPoint: options.reorderPoint }),
       ...(options.reorderQuantity !== undefined && { reorderQuantity: options.reorderQuantity }),
       ...(options.supplier !== undefined && { supplier: options.supplier }),
+      ...(options.supplierId !== undefined && { supplierId: options.supplierId }),
       ...(options.unitCost !== undefined && { unitCost: options.unitCost }),
     },
   });
