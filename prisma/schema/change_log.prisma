@@ -12,6 +12,7 @@ enum ChangeLogEntity {
   RECURRING_TASK
   USER
   INVENTORY_ITEM
+  SUPPLIER
 }
 
 // One row per saved change, written in the same transaction.

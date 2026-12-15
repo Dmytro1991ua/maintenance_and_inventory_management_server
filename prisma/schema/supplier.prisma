@@ -1,0 +1,17 @@
+// A company stock is bought from. Names are unique ignoring case and surrounding
+// spaces: a unique index on lower(name) that only the migration SQL can express.
+model Supplier {
+  id          String          @id @default(uuid())
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  notes       String?
+  // Inactive suppliers keep their items and history but cannot be picked for new ones.
+  isActive    Boolean         @default(true)
+  items       InventoryItem[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("suppliers")
+}

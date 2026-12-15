@@ -22,7 +22,11 @@ model InventoryItem {
   // back to a top-up default. Both nullable so existing/seed rows stay valid.
   reorderPoint    Int?
   reorderQuantity Int?
+  // Superseded by supplierRecord: the typed name from before suppliers were records.
+  // Nothing writes it any more; drop it once the supplier migration has run everywhere.
   supplier        String?
+  supplierId      String?
+  supplierRecord  Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   // Standard purchase cost per unit. Nullable — items are "unpriced" until set;
   // valuation reports count unpriced items separately rather than treating them
   // as $0. NUMERIC(12,2) keeps money exact through raw-SQL SUM aggregation.
@@ -32,5 +36,6 @@ model InventoryItem {
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
+  @@index([supplierId])
   @@map("inventory_items")
 }
