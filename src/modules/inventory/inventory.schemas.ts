@@ -55,7 +55,7 @@ export const CreateInventoryItemSchema = z
       .min(1, { error: "Reorder quantity must be at least 1" })
       .optional()
       .openapi({ example: 20 }),
-    supplier: z.string().max(200).optional().openapi({ example: "Acme Supplies" }),
+    supplierId: z.uuid({ error: "Invalid supplier ID" }).optional(),
     unitCost: MoneyInput.optional().openapi({ example: "8.50" }),
   })
   .openapi("CreateInventoryItemInput");
@@ -95,7 +95,8 @@ export const UpdateInventoryItemSchema = z
       .nullable()
       .optional()
       .openapi({ example: 20 }),
-    supplier: z.string().max(200).nullable().optional().openapi({ example: "Acme Supplies" }),
+    // Nullable so a manager can clear the supplier.
+    supplierId: z.uuid({ error: "Invalid supplier ID" }).nullable().optional(),
     // Nullable so a manager can clear a price back to "unpriced".
     unitCost: MoneyInput.nullable().optional().openapi({ example: "8.50" }),
   })
@@ -128,7 +129,9 @@ export const InventoryItemSchema = z
     minStockLevel: z.number(),
     reorderPoint: z.number().nullable(),
     reorderQuantity: z.number().nullable(),
+    // The supplier's name, kept so existing screens keep working.
     supplier: z.string().nullable(),
+    supplierId: z.uuid().nullable(),
     unitCost: z.string().nullable().openapi({ example: "8.50" }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

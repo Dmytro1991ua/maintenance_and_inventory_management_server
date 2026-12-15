@@ -84,7 +84,7 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "minStockLevel",
     "reorderPoint",
     "reorderQuantity",
-    "supplier",
+    "supplierId",
     "unitCost",
   ] satisfies Prisma.InventoryItemScalarFieldEnum[],
   SUPPLIER: [

@@ -18,6 +18,26 @@ export const resolveReorderQuantity = (item: ReorderConfig): number =>
 export const isUniqueConstraintError = (err: unknown): boolean =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 
+type SupplierContact = { contactName: string | null; phone: string | null; email: string | null };
+type SupplierRecord = SupplierContact & { name: string };
+
+// The reorder row shows the supplier's name as before, plus who to contact to place the order.
+const flattenSupplier = <Item extends { supplierRecord: SupplierRecord | null }>({
+  supplierRecord,
+  ...item
+}: Item): Omit<Item, "supplierRecord"> & {
+  supplier: string | null;
+  supplierContact: SupplierContact | null;
+} => ({
+  ...item,
+  supplier: supplierRecord?.name ?? null,
+  supplierContact: supplierRecord && {
+    contactName: supplierRecord.contactName,
+    phone: supplierRecord.phone,
+    email: supplierRecord.email,
+  },
+});
+
 // Formats a reorder's money at the response edge, all as fixed 2-decimal strings
 // (or null), all computed with Decimal.js — exact, never via parseFloat:
 //   - unitCostAtRaise / lineTotal  → the committed estimate (× quantity)
@@ -29,10 +49,12 @@ export const serializeReorder = <
     unitCostAtRaise: Prisma.Decimal | string | null;
     receivedUnitCost: Prisma.Decimal | string | null;
     quantity: number;
+    inventoryItem: { supplierRecord: SupplierRecord | null };
   },
 >(
   reorder: T,
-): Omit<T, "unitCostAtRaise" | "receivedUnitCost"> & {
+): Omit<T, "unitCostAtRaise" | "receivedUnitCost" | "inventoryItem"> & {
+  inventoryItem: ReturnType<typeof flattenSupplier<T["inventoryItem"]>>;
   unitCostAtRaise: string | null;
   lineTotal: string | null;
   receivedUnitCost: string | null;
@@ -50,6 +72,7 @@ export const serializeReorder = <
 
   return {
     ...reorder,
+    inventoryItem: flattenSupplier(reorder.inventoryItem),
     unitCostAtRaise: estimate == null ? null : estimate.toFixed(2),
     lineTotal: lineTotal == null ? null : lineTotal.toFixed(2),
     receivedUnitCost: actual == null ? null : actual.toFixed(2),

@@ -28,5 +28,8 @@ export const SUPPLIER_NOT_FOUND_MESSAGE = "Supplier not found";
 
 export const SUPPLIER_NAME_TAKEN_MESSAGE = "A supplier with this name already exists";
 
+export const SUPPLIER_INACTIVE_MESSAGE =
+  "This supplier is inactive. Reactivate it or pick another supplier.";
+
 export const SUPPLIER_IN_USE_MESSAGE =
   "Cannot delete: stock items still use this supplier. Move them to another supplier or deactivate this one instead.";

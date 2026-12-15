@@ -17,12 +17,12 @@ import {
   UpdateInventoryItem,
 } from "./inventory.schemas";
 import type { InventoryItemDTO } from "./inventory.types";
-import { buildInventoryWhere, buildRawWhere } from "./inventory.utils";
+import { buildInventoryWhere, buildRawWhere, withSupplierName } from "./inventory.utils";
 
 const updateAndRecord = async (
   tx: Prisma.TransactionClient,
   id: string,
-  data: Prisma.InventoryItemUpdateInput,
+  data: Prisma.InventoryItemUncheckedUpdateInput,
 ) => {
   await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "update");
   const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
@@ -37,7 +37,7 @@ const updateAndRecord = async (
     after: item,
   });
 
-  return item;
+  return withSupplierName(item);
 };
 
 export const inventoryRepository = {
@@ -94,15 +94,18 @@ export const inventoryRepository = {
     ]);
 
     return {
-      data: items,
+      data: items.map(withSupplierName),
       meta: { total, page, limit, pages: getTotalPages(total, limit) },
     };
   },
-  findById: async (id: string) =>
-    prisma.inventoryItem.findUnique({
+  findById: async (id: string) => {
+    const item = await prisma.inventoryItem.findUnique({
       where: { id },
       select: INVENTORY_SELECT,
-    }),
+    });
+
+    return item && withSupplierName(item);
+  },
   findBySerialNumber: async (serialNumber: string) =>
     prisma.inventoryItem.findUnique({
       where: { serialNumber },
@@ -177,7 +180,7 @@ export const inventoryRepository = {
         after: item,
       });
 
-      return item;
+      return withSupplierName(item);
     }),
   update: (id: string, data: UpdateInventoryItem) =>
     prisma.$transaction((tx) => updateAndRecord(tx, id, data)),
