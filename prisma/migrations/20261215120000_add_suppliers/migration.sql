@@ -27,13 +27,14 @@ ALTER TABLE "inventory_items" ADD COLUMN "supplierId" TEXT;
 -- spacing are one supplier, spelled the way most items spell it (ties: alphabetical).
 -- Timestamps are written as UTC, like every other timestamp column.
 WITH typed AS (
-    SELECT regexp_replace(btrim("supplier"), '\s+', ' ', 'g') AS "name"
+    -- Collapse every run of whitespace (tabs and line breaks too) to one space, then trim.
+    SELECT btrim(regexp_replace("supplier", '\s+', ' ', 'g')) AS "name"
     FROM "inventory_items"
-    WHERE btrim("supplier") <> ''
 ),
 spellings AS (
     SELECT "name", lower("name") AS "key", count(*) AS "uses"
     FROM typed
+    WHERE "name" <> ''
     GROUP BY "name"
 ),
 chosen AS (
@@ -48,7 +49,7 @@ FROM chosen;
 UPDATE "inventory_items" AS item
 SET "supplierId" = supplier."id"
 FROM "suppliers" AS supplier
-WHERE lower(supplier."name") = lower(regexp_replace(btrim(item."supplier"), '\s+', ' ', 'g'));
+WHERE lower(supplier."name") = lower(btrim(regexp_replace(item."supplier", '\s+', ' ', 'g')));
 
 -- CreateIndex
 CREATE INDEX "inventory_items_supplierId_idx" ON "inventory_items"("supplierId");
