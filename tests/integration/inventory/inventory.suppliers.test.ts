@@ -72,6 +72,18 @@ describe("inventory items and suppliers", () => {
       expect(await prisma.inventoryItem.count()).toBe(0);
     });
 
+    it("should refuse the old typed supplier field instead of dropping it silently", async () => {
+      const manager = await createManagerUser();
+
+      const response = await request(app)
+        .post("/api/v1/inventory")
+        .set(asUser(manager))
+        .send({ ...newItem(), supplier: "Acme Supplies" });
+
+      expect(response.status).toBe(400);
+      expect(await prisma.inventoryItem.count()).toBe(0);
+    });
+
     it("should refuse an inactive supplier", async () => {
       const manager = await createManagerUser();
       const supplier = await createTestSupplier({ isActive: false });

@@ -56,6 +56,15 @@ export const CreateInventoryItemSchema = z
       .optional()
       .openapi({ example: 20 }),
     supplierId: z.uuid({ error: "Invalid supplier ID" }).optional(),
+    // Refused rather than ignored: a client still sending the typed name would lose it silently.
+    supplier: z
+      .never({ error: "supplier was replaced by supplierId" })
+      .openapi({
+        type: "string",
+        deprecated: true,
+        description: "Removed: send supplierId. Any value is refused.",
+      })
+      .optional(),
     unitCost: MoneyInput.optional().openapi({ example: "8.50" }),
   })
   .openapi("CreateInventoryItemInput");
