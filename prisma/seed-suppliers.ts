@@ -14,6 +14,9 @@ export type SeedSupplier = {
   isActive?: boolean;
 };
 
+// Every seed supplier's email ends with this, so the seed can tell it has run before.
+export const SEED_SUPPLIER_EMAIL_SUFFIX = ".example.com";
+
 export const SEED_SUPPLIERS: SeedSupplier[] = [
   // Electrical
   {

@@ -1,4 +1,8 @@
-import { assignSeedSuppliers, SEED_SUPPLIERS } from "../../../prisma/seed-suppliers";
+import {
+  assignSeedSuppliers,
+  SEED_SUPPLIER_EMAIL_SUFFIX,
+  SEED_SUPPLIERS,
+} from "../../../prisma/seed-suppliers";
 import { INVENTORY_CATEGORIES } from "../../../src/modules/inventory/inventory.constants";
 
 describe("seed suppliers", () => {
@@ -18,6 +22,12 @@ describe("seed suppliers", () => {
     for (const { phone, email } of SEED_SUPPLIERS) {
       expect(phone).toMatch(/^\+1 555 01\d\d$/);
       expect(email).toMatch(/@[\w-]+\.example\.com$/);
+    }
+  });
+
+  it("should give every supplier the email ending the seed uses to know it has run", () => {
+    for (const { email } of SEED_SUPPLIERS) {
+      expect(email.endsWith(SEED_SUPPLIER_EMAIL_SUFFIX)).toBe(true);
     }
   });
 
