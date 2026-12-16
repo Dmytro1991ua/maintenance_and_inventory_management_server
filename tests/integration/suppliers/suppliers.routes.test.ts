@@ -158,6 +158,23 @@ describe("POST /api/v1/suppliers", () => {
     });
   });
 
+  it("should collapse repeated spaces inside a name, so it matches the same name spelled once", async () => {
+    const manager = await createManagerUser();
+
+    const created = await request(app)
+      .post("/api/v1/suppliers")
+      .set(asUser(manager))
+      .send({ name: "Acme    Industrial   Supply" });
+    const duplicate = await request(app)
+      .post("/api/v1/suppliers")
+      .set(asUser(manager))
+      .send({ name: "ACME INDUSTRIAL SUPPLY" });
+
+    expect(created.status).toBe(201);
+    expect(created.body.data.name).toBe("Acme Industrial Supply");
+    expect(duplicate.status).toBe(409);
+  });
+
   it("should refuse a technician", async () => {
     const technician = await createTechnicianUser();
 
@@ -277,6 +294,18 @@ describe("PATCH /api/v1/suppliers/:id", () => {
     expect(
       (await prisma.inventoryItem.findUniqueOrThrow({ where: { id: item.id } })).supplierId,
     ).toBe(supplier.id);
+  });
+
+  it("should collapse repeated spaces when renaming", async () => {
+    const manager = await createManagerUser();
+    const supplier = await createTestSupplier({ name: "Acme" });
+
+    const response = await request(app)
+      .patch(`/api/v1/suppliers/${supplier.id}`)
+      .set(asUser(manager))
+      .send({ name: "Acme   Industrial" });
+
+    expect(response.body.data.name).toBe("Acme Industrial");
   });
 
   it("should allow a rename that only changes the case of its own name", async () => {

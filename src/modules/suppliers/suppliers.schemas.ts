@@ -12,7 +12,9 @@ const nameField = z
   .string()
   .trim()
   .min(1, { error: "Name is required" })
-  .max(SUPPLIER_NAME_MAX_LENGTH);
+  .max(SUPPLIER_NAME_MAX_LENGTH)
+  // Same spacing the migration and the seed use, so one name is never stored two ways.
+  .transform((name) => name.replace(/\s+/g, " "));
 
 const contactFields = {
   contactName: z
