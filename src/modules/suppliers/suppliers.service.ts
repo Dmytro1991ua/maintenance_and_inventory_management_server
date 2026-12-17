@@ -12,9 +12,9 @@ import { serializeSupplier } from "./suppliers.utils";
 
 const FOREIGN_KEY_VIOLATION_CODE = "P2003";
 
-// The unique index is the final guard against two concurrent creates; this gives the clean 409.
+// The unique index also guards races; this gives the clear message.
 const assertNameIsFree = async (name: string, ownId?: string): Promise<void> => {
-  const takenBy = await suppliersRepository.findIdByName(name);
+  const takenBy = await suppliersRepository.findIdByNameIgnoringCase(name);
 
   if (takenBy && takenBy !== ownId) throw new ConflictError(SUPPLIER_NAME_TAKEN_MESSAGE);
 };
@@ -45,8 +45,7 @@ export const suppliersService = {
 
     return serializeSupplier(await suppliersRepository.update(id, data));
   },
-  // A stock item that links to the supplier between the check and the delete trips the
-  // restricting foreign key, which is the same refusal.
+  // An item linking in between trips the foreign key: the same refusal.
   delete: async (id: string): Promise<void> => {
     const supplier = await findOrThrow(
       () => suppliersRepository.findById(id),

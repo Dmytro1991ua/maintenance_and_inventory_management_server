@@ -6,7 +6,7 @@ export const SUPPLIER_PHONE_MAX_LENGTH = 50;
 export const SUPPLIER_EMAIL_MAX_LENGTH = 254;
 export const SUPPLIER_NOTES_MAX_LENGTH = 1000;
 
-// Every audited field is selected, so the change log can read the saved row.
+// Includes every audited field: the change log reads the saved row.
 export const SUPPLIER_SELECT = {
   id: true,
   name: true,

@@ -22,8 +22,7 @@ model InventoryItem {
   // back to a top-up default. Both nullable so existing/seed rows stay valid.
   reorderPoint    Int?
   reorderQuantity Int?
-  // Superseded by supplierRecord: the typed name from before suppliers were records.
-  // Nothing writes it any more; drop it once the supplier migration has run everywhere.
+  // Old typed name, no longer written. Drop once migrated everywhere.
   supplier        String?
   supplierId      String?
   supplierRecord  Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)

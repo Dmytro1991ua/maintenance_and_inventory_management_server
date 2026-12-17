@@ -1,27 +1,23 @@
 import type { InventoryCategory } from "../src/generated/prisma/client";
 
-// Demo suppliers. Every company, person, number and address is invented: phones use the
-// reserved 555-01xx range and emails use example.com, so nothing can reach a real person.
+// All invented: 555-01xx phones and example.com emails reach no real person.
 export type SeedSupplier = {
   name: string;
-  // The kind of stock it supplies; items without a named supplier are spread across these.
-  category: InventoryCategory;
+  suppliesCategory: InventoryCategory;
   contactName: string;
   phone: string;
   email: string;
   notes?: string;
-  // An inactive supplier keeps the items already linked to it.
   isActive?: boolean;
 };
 
-// Every seed supplier's email ends with this, so the seed can tell it has run before.
+// Also how the seed knows it already ran.
 export const SEED_SUPPLIER_EMAIL_SUFFIX = ".example.com";
 
 export const SEED_SUPPLIERS: SeedSupplier[] = [
-  // Electrical
   {
     name: "Grainger Industrial Supply",
-    category: "ELECTRICAL",
+    suppliesCategory: "ELECTRICAL",
     contactName: "Dana Whitfield",
     phone: "+1 555 0101",
     email: "orders@grainger-demo.example.com",
@@ -29,7 +25,7 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Northside Electrical Wholesale",
-    category: "ELECTRICAL",
+    suppliesCategory: "ELECTRICAL",
     contactName: "Marcus Bell",
     phone: "+1 555 0102",
     email: "sales@northside-electrical.example.com",
@@ -37,14 +33,14 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Bright Circuit Distributors",
-    category: "ELECTRICAL",
+    suppliesCategory: "ELECTRICAL",
     contactName: "Priya Raman",
     phone: "+1 555 0103",
     email: "orders@bright-circuit.example.com",
   },
   {
     name: "Voltline Supply Co.",
-    category: "ELECTRICAL",
+    suppliesCategory: "ELECTRICAL",
     contactName: "Tomas Eriksen",
     phone: "+1 555 0104",
     email: "accounts@voltline.example.com",
@@ -52,17 +48,16 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Cascade Wire & Cable",
-    category: "ELECTRICAL",
+    suppliesCategory: "ELECTRICAL",
     contactName: "Helen Okoye",
     phone: "+1 555 0105",
     email: "info@cascade-wire.example.com",
     notes: "No longer used for new orders.",
     isActive: false,
   },
-  // Plumbing
   {
     name: "Summit Plumbing Supply",
-    category: "PLUMBING",
+    suppliesCategory: "PLUMBING",
     contactName: "Rosa Delgado",
     phone: "+1 555 0106",
     email: "orders@summit-plumbing.example.com",
@@ -70,30 +65,29 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Riverbend Pipe & Fittings",
-    category: "PLUMBING",
+    suppliesCategory: "PLUMBING",
     contactName: "Ian Mackay",
     phone: "+1 555 0107",
     email: "sales@riverbend-pipe.example.com",
   },
   {
     name: "Clearwater Fixtures",
-    category: "PLUMBING",
+    suppliesCategory: "PLUMBING",
     contactName: "Naomi Fraser",
     phone: "+1 555 0108",
     email: "orders@clearwater-fixtures.example.com",
   },
   {
     name: "Ironclad Valve & Pump",
-    category: "PLUMBING",
+    suppliesCategory: "PLUMBING",
     contactName: "Viktor Holm",
     phone: "+1 555 0109",
     email: "support@ironclad-valve.example.com",
     notes: "Ask for the technical desk on pump orders.",
   },
-  // HVAC
   {
     name: "HVAC Depot",
-    category: "HVAC",
+    suppliesCategory: "HVAC",
     contactName: "Grace Lindqvist",
     phone: "+1 555 0110",
     email: "orders@hvac-depot-demo.example.com",
@@ -101,14 +95,14 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Airflow Partners",
-    category: "HVAC",
+    suppliesCategory: "HVAC",
     contactName: "Samuel Obi",
     phone: "+1 555 0111",
     email: "sales@airflow-partners.example.com",
   },
   {
     name: "Coolbreeze Parts",
-    category: "HVAC",
+    suppliesCategory: "HVAC",
     contactName: "Mei Tanaka",
     phone: "+1 555 0112",
     email: "orders@coolbreeze.example.com",
@@ -116,22 +110,21 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Thermal Edge Supply",
-    category: "HVAC",
+    suppliesCategory: "HVAC",
     contactName: "Oscar Valdez",
     phone: "+1 555 0113",
     email: "info@thermal-edge.example.com",
   },
-  // Tools
   {
     name: "Forge & Anvil Tools",
-    category: "TOOLS",
+    suppliesCategory: "TOOLS",
     contactName: "Beth Calloway",
     phone: "+1 555 0114",
     email: "orders@forge-anvil.example.com",
   },
   {
     name: "Redline Tool Wholesale",
-    category: "TOOLS",
+    suppliesCategory: "TOOLS",
     contactName: "Jamal Reed",
     phone: "+1 555 0115",
     email: "sales@redline-tools.example.com",
@@ -139,22 +132,21 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Keystone Hand Tools",
-    category: "TOOLS",
+    suppliesCategory: "TOOLS",
     contactName: "Anya Petrova",
     phone: "+1 555 0116",
     email: "orders@keystone-tools.example.com",
   },
   {
     name: "Ridgeline Power Tools",
-    category: "TOOLS",
+    suppliesCategory: "TOOLS",
     contactName: "Luis Moreno",
     phone: "+1 555 0117",
     email: "accounts@ridgeline.example.com",
   },
-  // Fasteners
   {
     name: "Boltworks Direct",
-    category: "FASTENERS",
+    suppliesCategory: "FASTENERS",
     contactName: "Karen Shaw",
     phone: "+1 555 0118",
     email: "orders@boltworks.example.com",
@@ -162,22 +154,21 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Anchor & Thread Supply",
-    category: "FASTENERS",
+    suppliesCategory: "FASTENERS",
     contactName: "Dmitri Sokolov",
     phone: "+1 555 0119",
     email: "sales@anchor-thread.example.com",
   },
   {
     name: "Precision Fastener Co.",
-    category: "FASTENERS",
+    suppliesCategory: "FASTENERS",
     contactName: "Alice Nakamura",
     phone: "+1 555 0120",
     email: "orders@precision-fastener.example.com",
   },
-  // Chemicals
   {
     name: "CleanChem Industrial",
-    category: "CHEMICALS",
+    suppliesCategory: "CHEMICALS",
     contactName: "Paul Whitaker",
     phone: "+1 555 0121",
     email: "orders@cleanchem.example.com",
@@ -185,22 +176,21 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Solvent & Seal Supply",
-    category: "CHEMICALS",
+    suppliesCategory: "CHEMICALS",
     contactName: "Imani Joseph",
     phone: "+1 555 0122",
     email: "sales@solvent-seal.example.com",
   },
   {
     name: "Greenline Maintenance Chemicals",
-    category: "CHEMICALS",
+    suppliesCategory: "CHEMICALS",
     contactName: "Felix Brandt",
     phone: "+1 555 0123",
     email: "orders@greenline-chem.example.com",
   },
-  // Safety
   {
     name: "SafetyFirst Co.",
-    category: "SAFETY",
+    suppliesCategory: "SAFETY",
     contactName: "Hannah Cole",
     phone: "+1 555 0124",
     email: "orders@safetyfirst-demo.example.com",
@@ -208,14 +198,14 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Guardian PPE Supply",
-    category: "SAFETY",
+    suppliesCategory: "SAFETY",
     contactName: "Rafael Costa",
     phone: "+1 555 0125",
     email: "sales@guardian-ppe.example.com",
   },
   {
     name: "Beacon Safety Equipment",
-    category: "SAFETY",
+    suppliesCategory: "SAFETY",
     contactName: "Yara Haddad",
     phone: "+1 555 0126",
     email: "orders@beacon-safety.example.com",
@@ -223,15 +213,14 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Hardhat Outfitters",
-    category: "SAFETY",
+    suppliesCategory: "SAFETY",
     contactName: "Ben Kowalczyk",
     phone: "+1 555 0127",
     email: "info@hardhat-outfitters.example.com",
   },
-  // Building materials
   {
     name: "Lakeside Building Supply",
-    category: "BUILDING_MATERIALS",
+    suppliesCategory: "BUILDING_MATERIALS",
     contactName: "Cora Winslow",
     phone: "+1 555 0128",
     email: "orders@lakeside-building.example.com",
@@ -239,43 +228,39 @@ export const SEED_SUPPLIERS: SeedSupplier[] = [
   },
   {
     name: "Granite State Lumber & Board",
-    category: "BUILDING_MATERIALS",
+    suppliesCategory: "BUILDING_MATERIALS",
     contactName: "Elliot Marsh",
     phone: "+1 555 0129",
     email: "sales@granite-lumber.example.com",
   },
   {
     name: "Mason & Reed Materials",
-    category: "BUILDING_MATERIALS",
+    suppliesCategory: "BUILDING_MATERIALS",
     contactName: "Sofia Brandt",
     phone: "+1 555 0130",
     email: "orders@mason-reed.example.com",
   },
 ];
 
-type SeedItemRef = { category: InventoryCategory; serialNumber: string; supplier?: string };
+type SeedItemRef = { category: InventoryCategory; serialNumber: string; supplierName?: string };
 
-/**
- * The supplier name for every item, by serial number. An item that names its supplier keeps
- * it; the rest are spread evenly over the suppliers of their category, in list order, so
- * the demo data is the same on every run.
- */
-export const assignSeedSuppliers = (items: SeedItemRef[]): Map<string, string> => {
+// Named suppliers are kept; the rest rotate through their category's suppliers in list order.
+export const mapSerialNumbersToSupplierNames = (items: SeedItemRef[]): Map<string, string> => {
   const suppliersOf = (category: InventoryCategory): SeedSupplier[] =>
-    SEED_SUPPLIERS.filter((supplier) => supplier.category === category);
+    SEED_SUPPLIERS.filter((supplier) => supplier.suppliesCategory === category);
   const knownNames = new Set(SEED_SUPPLIERS.map((supplier) => supplier.name));
   const nextIndex = new Map<InventoryCategory, number>();
   const assignments = new Map<string, string>();
 
   for (const item of items) {
-    if (item.supplier) {
-      if (!knownNames.has(item.supplier)) {
+    if (item.supplierName) {
+      if (!knownNames.has(item.supplierName)) {
         throw new Error(
-          `Seed item ${item.serialNumber} names an unknown supplier: ${item.supplier}`,
+          `Seed item ${item.serialNumber} names an unknown supplier: ${item.supplierName}`,
         );
       }
 
-      assignments.set(item.serialNumber, item.supplier);
+      assignments.set(item.serialNumber, item.supplierName);
       continue;
     }
 

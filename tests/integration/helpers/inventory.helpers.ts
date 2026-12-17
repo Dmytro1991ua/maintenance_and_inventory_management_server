@@ -16,7 +16,7 @@ type CreateTestInventoryItemOptions = Partial<
     | "supplierId"
   >
 > & {
-  // A supplier name: finds or creates that supplier and links the item to it.
+  // Name; finds or creates the supplier and links the item.
   supplier?: string;
   // Accept money as a string for ergonomics; Prisma coerces it to Decimal.
   unitCost?: string;

@@ -19,10 +19,6 @@ import {
 
 const router = Router();
 
-/**
- * GET /api/v1/suppliers
- * All authenticated users — paginated, searchable, filterable by isActive.
- */
 router.get(
   "/",
   authenticate,
@@ -30,10 +26,6 @@ router.get(
   asyncHandler(suppliersController.findAll),
 );
 
-/**
- * GET /api/v1/suppliers/:id
- * All authenticated users — get one supplier by ID.
- */
 router.get(
   "/:id",
   authenticate,
@@ -41,10 +33,6 @@ router.get(
   asyncHandler(suppliersController.findById),
 );
 
-/**
- * POST /api/v1/suppliers
- * ADMIN + MANAGER only — create a supplier. The name must be unique ignoring case.
- */
 router.post(
   "/",
   authenticate,
@@ -53,10 +41,6 @@ router.post(
   asyncHandler(suppliersController.create),
 );
 
-/**
- * PATCH /api/v1/suppliers/:id
- * ADMIN + MANAGER only — edit a supplier, or deactivate it with isActive: false.
- */
 router.patch(
   "/:id",
   authenticate,
@@ -66,10 +50,6 @@ router.patch(
   asyncHandler(suppliersController.update),
 );
 
-/**
- * DELETE /api/v1/suppliers/:id
- * ADMIN only — remove a supplier no stock item uses.
- */
 router.delete(
   "/:id",
   authenticate,

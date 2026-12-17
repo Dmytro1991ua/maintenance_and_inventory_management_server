@@ -21,7 +21,6 @@ export const isUniqueConstraintError = (err: unknown): boolean =>
 type SupplierContact = { contactName: string | null; phone: string | null; email: string | null };
 type SupplierRecord = SupplierContact & { name: string };
 
-// The reorder row shows the supplier's name as before, plus who to contact to place the order.
 const flattenSupplier = <Item extends { supplierRecord: SupplierRecord | null }>({
   supplierRecord,
   ...item

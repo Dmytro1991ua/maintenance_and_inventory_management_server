@@ -7,14 +7,14 @@ import {
   SUPPLIER_NOTES_MAX_LENGTH,
   SUPPLIER_PHONE_MAX_LENGTH,
 } from "./suppliers.constants";
+import { collapseWhitespace } from "./suppliers.utils";
 
 const nameField = z
   .string()
   .trim()
   .min(1, { error: "Name is required" })
   .max(SUPPLIER_NAME_MAX_LENGTH)
-  // Same spacing the migration and the seed use, so one name is never stored two ways.
-  .transform((name) => name.replace(/\s+/g, " "));
+  .transform(collapseWhitespace);
 
 const contactFields = {
   contactName: z
@@ -62,7 +62,6 @@ export const CreateSupplierSchema = z
   })
   .openapi("CreateSupplierInput");
 
-// Contact fields are nullable so a manager can clear one.
 export const UpdateSupplierSchema = z
   .object({
     name: nameField.optional().openapi({ example: "Grainger Industrial Supply" }),
@@ -70,7 +69,6 @@ export const UpdateSupplierSchema = z
     phone: contactFields.phone.nullable().optional(),
     email: contactFields.email.nullable().optional(),
     notes: contactFields.notes.nullable().optional(),
-    // false hides the supplier from new stock items; items already linked keep it.
     isActive: z.boolean().optional().openapi({ example: false }),
   })
   .strict()

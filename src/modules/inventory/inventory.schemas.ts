@@ -56,7 +56,7 @@ export const CreateInventoryItemSchema = z
       .optional()
       .openapi({ example: 20 }),
     supplierId: z.uuid({ error: "Invalid supplier ID" }).optional(),
-    // Refused rather than ignored: a client still sending the typed name would lose it silently.
+    // Refused, not ignored, so a typed name is never dropped silently.
     supplier: z
       .never({ error: "supplier was replaced by supplierId" })
       .openapi({
@@ -104,7 +104,6 @@ export const UpdateInventoryItemSchema = z
       .nullable()
       .optional()
       .openapi({ example: 20 }),
-    // Nullable so a manager can clear the supplier.
     supplierId: z.uuid({ error: "Invalid supplier ID" }).nullable().optional(),
     // Nullable so a manager can clear a price back to "unpriced".
     unitCost: MoneyInput.nullable().optional().openapi({ example: "8.50" }),
@@ -138,7 +137,7 @@ export const InventoryItemSchema = z
     minStockLevel: z.number(),
     reorderPoint: z.number().nullable(),
     reorderQuantity: z.number().nullable(),
-    // The supplier's name, kept so existing screens keep working.
+    // Name, kept for existing screens.
     supplier: z.string().nullable(),
     supplierId: z.uuid().nullable(),
     unitCost: z.string().nullable().openapi({ example: "8.50" }),

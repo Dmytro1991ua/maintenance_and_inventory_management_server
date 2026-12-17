@@ -15,9 +15,7 @@ import type {
 } from "./inventory.schemas";
 import { serializeInventoryItem } from "./inventory.utils";
 
-// supplierId is a foreign key: check it here so a bad id 404s cleanly instead of failing as a
-// raw constraint error. Keeping the supplier an item already has is always allowed, even
-// after the supplier was deactivated, so an unrelated edit never fails on it.
+// Keeping the item's current supplier is always allowed, even if it was deactivated.
 const assertSupplierCanBePicked = async (
   supplierId: string | null | undefined,
   currentSupplierId: string | null = null,

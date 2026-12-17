@@ -67,8 +67,8 @@ describe("GET /api/v1/inventory/stats", () => {
   it("should return aggregate counts across all categories", async () => {
     const technician = await createTechnicianUser();
     await createTestInventoryItem({ quantity: 10, minStockLevel: 5 }); // inStock
-    await createTestInventoryItem({ quantity: 2, minStockLevel: 5 });  // lowStock
-    await createTestInventoryItem({ quantity: 0, minStockLevel: 5 });  // outOfStock
+    await createTestInventoryItem({ quantity: 2, minStockLevel: 5 }); // lowStock
+    await createTestInventoryItem({ quantity: 0, minStockLevel: 5 }); // outOfStock
 
     const response = await request(app)
       .get("/api/v1/inventory/stats")
@@ -229,7 +229,13 @@ describe("POST /api/v1/inventory", () => {
     const response = await request(app)
       .post("/api/v1/inventory")
       .set(authHeader(signTestAccessToken(admin)))
-      .send({ name: "Cordless Drill", serialNumber: "SN-NEW-001", category: "TOOLS", quantity: 10, minStockLevel: 2 });
+      .send({
+        name: "Cordless Drill",
+        serialNumber: "SN-NEW-001",
+        category: "TOOLS",
+        quantity: 10,
+        minStockLevel: 2,
+      });
 
     expect(response.status).toBe(201);
     expect(response.body.data.serialNumber).toBe("SN-NEW-001");
@@ -242,7 +248,13 @@ describe("POST /api/v1/inventory", () => {
     const response = await request(app)
       .post("/api/v1/inventory")
       .set(authHeader(signTestAccessToken(manager)))
-      .send({ name: "Cordless Drill", serialNumber: "SN-NEW-002", category: "TOOLS", quantity: 10, minStockLevel: 2 });
+      .send({
+        name: "Cordless Drill",
+        serialNumber: "SN-NEW-002",
+        category: "TOOLS",
+        quantity: 10,
+        minStockLevel: 2,
+      });
 
     expect(response.status).toBe(201);
   });
@@ -253,7 +265,13 @@ describe("POST /api/v1/inventory", () => {
     const response = await request(app)
       .post("/api/v1/inventory")
       .set(authHeader(signTestAccessToken(technician)))
-      .send({ name: "Cordless Drill", serialNumber: "SN-NEW-003", category: "TOOLS", quantity: 10, minStockLevel: 2 });
+      .send({
+        name: "Cordless Drill",
+        serialNumber: "SN-NEW-003",
+        category: "TOOLS",
+        quantity: 10,
+        minStockLevel: 2,
+      });
 
     expect(response.status).toBe(403);
   });
@@ -265,7 +283,13 @@ describe("POST /api/v1/inventory", () => {
     const response = await request(app)
       .post("/api/v1/inventory")
       .set(authHeader(signTestAccessToken(admin)))
-      .send({ name: "Another Drill", serialNumber: existing.serialNumber, category: "TOOLS", quantity: 5, minStockLevel: 1 });
+      .send({
+        name: "Another Drill",
+        serialNumber: existing.serialNumber,
+        category: "TOOLS",
+        quantity: 5,
+        minStockLevel: 1,
+      });
 
     expect(response.status).toBe(409);
   });
@@ -276,7 +300,13 @@ describe("POST /api/v1/inventory", () => {
     const response = await request(app)
       .post("/api/v1/inventory")
       .set(authHeader(signTestAccessToken(admin)))
-      .send({ name: "", serialNumber: "SN-BAD", category: "TOOLS", quantity: -1, minStockLevel: 1 });
+      .send({
+        name: "",
+        serialNumber: "SN-BAD",
+        category: "TOOLS",
+        quantity: -1,
+        minStockLevel: 1,
+      });
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("VALIDATION_ERROR");

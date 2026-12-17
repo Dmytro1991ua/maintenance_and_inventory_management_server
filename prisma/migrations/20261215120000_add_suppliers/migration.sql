@@ -16,18 +16,16 @@ CREATE TABLE "suppliers" (
     CONSTRAINT "suppliers_pkey" PRIMARY KEY ("id")
 );
 
--- A name is unique ignoring case. Prisma cannot declare an expression index,
--- so it lives only here.
+-- Unique ignoring case; Prisma cannot declare an expression index.
 CREATE UNIQUE INDEX "suppliers_name_lower_key" ON "suppliers"(lower("name"));
 
 -- AlterTable
 ALTER TABLE "inventory_items" ADD COLUMN "supplierId" TEXT;
 
--- Turn each distinct typed supplier into a record. Names that differ only in case or
--- spacing are one supplier, spelled the way most items spell it (ties: alphabetical).
--- Timestamps are written as UTC, like every other timestamp column.
+-- One supplier per distinct typed name, ignoring case and spacing; the most common spelling wins.
+-- Times are UTC, like every other timestamp.
 WITH typed AS (
-    -- Collapse every run of whitespace (tabs and line breaks too) to one space, then trim.
+    -- Collapse all whitespace, tabs and line breaks included, then trim.
     SELECT btrim(regexp_replace("supplier", '\s+', ' ', 'g')) AS "name"
     FROM "inventory_items"
 ),

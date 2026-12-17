@@ -1,5 +1,7 @@
 import type { Prisma } from "../../generated/prisma/client";
 
+export const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ");
+
 type SupplierWithCount<T> = T & { _count: { items: number } };
 
 export const serializeSupplier = <T extends object>({
@@ -10,7 +12,6 @@ export const serializeSupplier = <T extends object>({
   itemCount: _count.items,
 });
 
-/** Undefined when no filter is active, so Prisma applies no WHERE. */
 export const buildSuppliersWhere = (
   search?: string,
   isActive?: boolean,

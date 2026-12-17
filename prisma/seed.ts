@@ -12,7 +12,11 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "../src/generated/prisma/client";
-import { assignSeedSuppliers, SEED_SUPPLIER_EMAIL_SUFFIX, SEED_SUPPLIERS } from "./seed-suppliers";
+import {
+  mapSerialNumbersToSupplierNames,
+  SEED_SUPPLIER_EMAIL_SUFFIX,
+  SEED_SUPPLIERS,
+} from "./seed-suppliers";
 
 type ChecklistTemplateSeed = { category: InventoryCategory; items: string[] };
 
@@ -102,8 +106,7 @@ type SeedItem = {
   // minStockLevel and the daily job orders a minStockLevel top-up.
   reorderPoint?: number;
   reorderQuantity?: number;
-  // Names one of the SEED_SUPPLIERS; items that leave it out get one of their category.
-  supplier?: string;
+  supplierName?: string;
 };
 
 // Standard purchase cost per unit, keyed by serial number, as money strings.
@@ -215,7 +218,7 @@ const inventoryItems: SeedItem[] = [
     minStockLevel: 10,
     reorderPoint: 15,
     reorderQuantity: 50,
-    supplier: "Grainger Industrial Supply",
+    supplierName: "Grainger Industrial Supply",
   },
   {
     category: "PLUMBING",
@@ -232,7 +235,7 @@ const inventoryItems: SeedItem[] = [
     minStockLevel: 12,
     reorderPoint: 20,
     reorderQuantity: 60,
-    supplier: "HVAC Depot",
+    supplierName: "HVAC Depot",
   },
   {
     category: "TOOLS",
@@ -319,7 +322,7 @@ const inventoryItems: SeedItem[] = [
     quantity: 2,
     minStockLevel: 3,
     reorderQuantity: 10,
-    supplier: "SafetyFirst Co.",
+    supplierName: "SafetyFirst Co.",
   }, // low stock — will auto-reorder on the next daily run
   {
     category: "BUILDING_MATERIALS",
@@ -336,7 +339,7 @@ const inventoryItems: SeedItem[] = [
     quantity: 4,
     minStockLevel: 5,
     reorderQuantity: 12,
-    supplier: "Grainger Industrial Supply",
+    supplierName: "Grainger Industrial Supply",
   }, // low stock — will auto-reorder on the next daily run
   {
     category: "PLUMBING",
@@ -1419,11 +1422,9 @@ const maintenanceTasks: SeedTask[] = [
   },
 ];
 
-// Seeds the demo suppliers once, then leaves them alone: the seed runs on every deploy, and
-// people's edits (a cleared link, a rename, a deleted supplier) must survive it. Any supplier
-// with a demo email means it already ran. The first run also fills in the contact details of
-// suppliers the migration made from typed names, and links the stock items that already
-// existed; every later run links only the stock items it has just created.
+// Runs once, so later deploys keep people's edits: any supplier with a demo email means it
+// ran. The first run also fills migrated suppliers and links existing items; later runs link
+// only the items they just created.
 const seedSuppliers = async (newSerialNumbers: Set<string>): Promise<void> => {
   const isFirstRun =
     (await prisma.supplier.count({
@@ -1455,13 +1456,13 @@ const seedSuppliers = async (newSerialNumbers: Set<string>): Promise<void> => {
   let linkedItems = 0;
   let missingSuppliers = 0;
 
-  // Assigned over every item so a new item gets the same supplier it would on a fresh database.
-  for (const [serialNumber, supplierName] of assignSeedSuppliers(inventoryItems)) {
+  // Over all items, so a new one gets the supplier a fresh database would give it.
+  for (const [serialNumber, supplierName] of mapSerialNumbersToSupplierNames(inventoryItems)) {
     if (!isFirstRun && !newSerialNumbers.has(serialNumber)) continue;
 
     const supplierId = supplierIdByName.get(supplierName.toLowerCase());
 
-    // A supplier renamed or deleted since the first run: leave the item unlinked, never fail the deploy.
+    // Renamed or deleted since: skip it, never fail the deploy.
     if (!supplierId) {
       missingSuppliers++;
       continue;
@@ -1531,8 +1532,8 @@ const seed = async (): Promise<void> => {
 
   const { count } = await prisma.inventoryItem.createMany({
     // Merge each item's standard cost from UNIT_COSTS; items absent from the map
-    // are seeded unpriced (unitCost null). The supplier is linked below, not stored as text.
-    data: inventoryItems.map(({ supplier: _supplierName, ...item }) => ({
+    // are seeded unpriced (unitCost null).
+    data: inventoryItems.map(({ supplierName: _supplierName, ...item }) => ({
       ...item,
       ...(UNIT_COSTS[item.serialNumber] && { unitCost: UNIT_COSTS[item.serialNumber] }),
     })),

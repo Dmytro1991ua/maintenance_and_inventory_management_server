@@ -199,7 +199,7 @@ describe("inventory items and suppliers", () => {
         response.body.data.map((row: { supplier: string | null }) => row.supplier);
 
       const plain = await request(app).get("/api/v1/inventory").set(asUser(technician));
-      // The status filter runs a different query, so each path is checked.
+      // The status filter takes the raw-SQL path.
       const filtered = await request(app)
         .get("/api/v1/inventory?status=LOW_STOCK")
         .set(asUser(technician));

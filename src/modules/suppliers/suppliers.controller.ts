@@ -8,9 +8,6 @@ import type {
 } from "./suppliers.schemas";
 import { suppliersService } from "./suppliers.service";
 
-/**
- * Suppliers controller — HTTP layer only.
- */
 export const suppliersController = {
   findAll: async (req: Request, res: Response): Promise<void> => {
     const query = req.query as unknown as SuppliersQuery;

@@ -50,8 +50,7 @@ export const INVENTORY_SQL_SELECT = Prisma.sql`
   "minStockLevel",
   "reorderPoint",
   "reorderQuantity",
-  -- The supplier's name, as the ORM path returns it; inside the subquery, name is the supplier's.
-  (SELECT name FROM suppliers WHERE id = "supplierId") AS supplier,
+  (SELECT s.name FROM suppliers s WHERE s.id = "supplierId") AS supplier,
   "supplierId",
   -- Cast to text so NUMERIC comes back as a fixed 2-decimal string ("8.50"),
   -- matching how the ORM path's Decimal is serialized at the edge.

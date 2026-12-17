@@ -48,8 +48,7 @@ export const serializeInventoryItem = <T extends { unitCost: Prisma.Decimal | st
   unitCost: item.unitCost == null ? null : new Prisma.Decimal(item.unitCost).toFixed(2),
 });
 
-// The ORM path joins the supplier record; the raw-SQL path already returns its name as
-// `supplier`. This gives the ORM rows the same shape.
+// Gives ORM rows the `supplier` name the raw-SQL path already returns.
 export const withSupplierName = <T extends { supplierRecord: { name: string } | null }>({
   supplierRecord,
   ...item

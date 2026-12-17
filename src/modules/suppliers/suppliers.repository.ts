@@ -23,7 +23,7 @@ export const suppliersRepository = {
       prisma.supplier.findMany({
         where,
         select: SUPPLIER_SELECT,
-        // id breaks ties so a page boundary never repeats or skips a supplier.
+        // id breaks ties between equal names.
         orderBy: [{ [field]: sortOrder }, { id: "asc" }],
         skip: getSkipValue(page, limit),
         take: limit,
@@ -37,8 +37,7 @@ export const suppliersRepository = {
   },
   findById: async (id: string) =>
     prisma.supplier.findUnique({ where: { id }, select: SUPPLIER_SELECT }),
-  // Same expression as the unique index, so a name that passes here cannot hit it.
-  findIdByName: async (name: string): Promise<string | undefined> => {
+  findIdByNameIgnoringCase: async (name: string): Promise<string | undefined> => {
     const [match] = await prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM suppliers WHERE lower(name) = lower(${name}) LIMIT 1
     `;

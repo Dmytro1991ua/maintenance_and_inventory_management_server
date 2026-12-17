@@ -1,5 +1,5 @@
 import {
-  assignSeedSuppliers,
+  mapSerialNumbersToSupplierNames,
   SEED_SUPPLIER_EMAIL_SUFFIX,
   SEED_SUPPLIERS,
 } from "../../../prisma/seed-suppliers";
@@ -7,7 +7,7 @@ import { INVENTORY_CATEGORIES } from "../../../src/modules/inventory/inventory.c
 
 describe("seed suppliers", () => {
   it("should have a supplier for every stock category, so no seed item is left without one", () => {
-    const covered = new Set(SEED_SUPPLIERS.map((supplier) => supplier.category));
+    const covered = new Set(SEED_SUPPLIERS.map((supplier) => supplier.suppliesCategory));
 
     expect([...covered].sort()).toEqual([...INVENTORY_CATEGORIES].sort());
   });
@@ -31,19 +31,21 @@ describe("seed suppliers", () => {
     }
   });
 
-  describe("assignSeedSuppliers", () => {
-    const electrical = SEED_SUPPLIERS.filter((supplier) => supplier.category === "ELECTRICAL");
-    const item = (serialNumber: string, supplier?: string) => ({
+  describe("mapSerialNumbersToSupplierNames", () => {
+    const electrical = SEED_SUPPLIERS.filter(
+      (supplier) => supplier.suppliesCategory === "ELECTRICAL",
+    );
+    const item = (serialNumber: string, supplierName?: string) => ({
       category: "ELECTRICAL" as const,
       serialNumber,
-      ...(supplier && { supplier }),
+      ...(supplierName && { supplierName }),
     });
 
     it("should spread items over their category's suppliers in list order", () => {
       const serials = electrical.map((_supplier, index) => `E-${index}`);
       serials.push("E-extra");
 
-      const assigned = assignSeedSuppliers(serials.map((serial) => item(serial)));
+      const assigned = mapSerialNumbersToSupplierNames(serials.map((serial) => item(serial)));
 
       expect(serials.map((serial) => assigned.get(serial))).toEqual([
         ...electrical.map((supplier) => supplier.name),
@@ -54,18 +56,23 @@ describe("seed suppliers", () => {
     it("should give the same answer on every run", () => {
       const items = ["A", "B", "C"].map((serial) => item(serial));
 
-      expect([...assignSeedSuppliers(items)]).toEqual([...assignSeedSuppliers(items)]);
+      expect([...mapSerialNumbersToSupplierNames(items)]).toEqual([
+        ...mapSerialNumbersToSupplierNames(items),
+      ]);
     });
 
     it("should keep the supplier an item names, without using up a place in the spread", () => {
-      const assigned = assignSeedSuppliers([item("NAMED", electrical[2].name), item("FIRST")]);
+      const assigned = mapSerialNumbersToSupplierNames([
+        item("NAMED", electrical[2].name),
+        item("FIRST"),
+      ]);
 
       expect(assigned.get("NAMED")).toBe(electrical[2].name);
       expect(assigned.get("FIRST")).toBe(electrical[0].name);
     });
 
     it("should refuse an item that names a supplier that does not exist", () => {
-      expect(() => assignSeedSuppliers([item("BAD", "Nobody Ltd")])).toThrow(
+      expect(() => mapSerialNumbersToSupplierNames([item("BAD", "Nobody Ltd")])).toThrow(
         "Seed item BAD names an unknown supplier: Nobody Ltd",
       );
     });
