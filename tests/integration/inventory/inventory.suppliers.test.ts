@@ -1,5 +1,8 @@
 import request from "supertest";
 
+import { Prisma } from "../../../src/generated/prisma/client";
+import { inventoryRepository } from "../../../src/modules/inventory/inventory.repository";
+
 import app from "../../../src/app";
 import { prisma } from "../../../src/config";
 import {
@@ -225,6 +228,44 @@ describe("inventory items and suppliers", () => {
         .set(asUser(technician));
 
       expect(response.body.data).toMatchObject({ supplier: null, supplierId: null });
+    });
+  });
+  describe("a supplier deleted while an item is being saved", () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const foreignKeyError = () =>
+      new Prisma.PrismaClientKnownRequestError("foreign key", {
+        code: "P2003",
+        clientVersion: "x",
+      });
+
+    it("should answer 404 on create", async () => {
+      const manager = await createManagerUser();
+      const supplier = await createTestSupplier();
+      jest.spyOn(inventoryRepository, "create").mockRejectedValueOnce(foreignKeyError());
+
+      const response = await request(app)
+        .post("/api/v1/inventory")
+        .set(asUser(manager))
+        .send(newItem(supplier.id));
+
+      expect(response.status).toBe(404);
+      expect(response.body.error.message).toBe("Supplier not found");
+    });
+
+    it("should answer 404 on update", async () => {
+      const manager = await createManagerUser();
+      const supplier = await createTestSupplier();
+      const item = await createTestInventoryItem();
+      jest.spyOn(inventoryRepository, "update").mockRejectedValueOnce(foreignKeyError());
+
+      const response = await request(app)
+        .patch(`/api/v1/inventory/${item.id}`)
+        .set(asUser(manager))
+        .send({ supplierId: supplier.id });
+
+      expect(response.status).toBe(404);
+      expect(response.body.error.message).toBe("Supplier not found");
     });
   });
 });

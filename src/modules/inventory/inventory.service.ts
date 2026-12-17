@@ -1,10 +1,11 @@
-import { ConflictError } from "../../errors";
+import { ConflictError, NotFoundError } from "../../errors";
 import { findOrThrow } from "../../utils";
 import {
   SUPPLIER_INACTIVE_MESSAGE,
   SUPPLIER_NOT_FOUND_MESSAGE,
 } from "../suppliers/suppliers.constants";
 import { suppliersRepository } from "../suppliers/suppliers.repository";
+import { isForeignKeyViolation } from "../suppliers/suppliers.utils";
 import { INVENTORY_CATEGORIES, INVENTORY_ITEM_NOT_FOUND_MESSAGE } from "./inventory.constants";
 import { inventoryRepository } from "./inventory.repository";
 import type {
@@ -28,6 +29,17 @@ const assertSupplierCanBePicked = async (
   );
 
   if (!supplier.isActive) throw new ConflictError(SUPPLIER_INACTIVE_MESSAGE);
+};
+
+// The supplier can be deleted between the check above and the write.
+const saveWithSupplier = async <T>(save: () => Promise<T>): Promise<T> => {
+  try {
+    return await save();
+  } catch (error) {
+    if (isForeignKeyViolation(error)) throw new NotFoundError(SUPPLIER_NOT_FOUND_MESSAGE);
+
+    throw error;
+  }
 };
 
 export const inventoryService = {
@@ -58,7 +70,7 @@ export const inventoryService = {
 
     await assertSupplierCanBePicked(data.supplierId);
 
-    return serializeInventoryItem(await inventoryRepository.create(data));
+    return serializeInventoryItem(await saveWithSupplier(() => inventoryRepository.create(data)));
   },
   // serialNumber is intentionally not updatable —
   // it's a physical identifier that should never change after creation.
@@ -70,7 +82,9 @@ export const inventoryService = {
 
     await assertSupplierCanBePicked(data.supplierId, item.supplierId);
 
-    return serializeInventoryItem(await inventoryRepository.update(id, data));
+    return serializeInventoryItem(
+      await saveWithSupplier(() => inventoryRepository.update(id, data)),
+    );
   },
   restock: async (id: string, data: RestockInventoryItem) => {
     await findOrThrow(() => inventoryRepository.findById(id), INVENTORY_ITEM_NOT_FOUND_MESSAGE);

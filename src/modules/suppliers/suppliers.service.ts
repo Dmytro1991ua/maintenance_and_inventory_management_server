@@ -1,5 +1,4 @@
 import { ConflictError } from "../../errors";
-import { Prisma } from "../../generated/prisma/client";
 import { findOrThrow } from "../../utils";
 import {
   SUPPLIER_IN_USE_MESSAGE,
@@ -8,9 +7,7 @@ import {
 } from "./suppliers.constants";
 import { suppliersRepository } from "./suppliers.repository";
 import type { CreateSupplier, SuppliersQuery, UpdateSupplier } from "./suppliers.schemas";
-import { serializeSupplier } from "./suppliers.utils";
-
-const FOREIGN_KEY_VIOLATION_CODE = "P2003";
+import { isForeignKeyViolation, serializeSupplier } from "./suppliers.utils";
 
 // The unique index also guards races; this gives the clear message.
 const assertNameIsFree = async (name: string, ownId?: string): Promise<void> => {
@@ -18,10 +15,6 @@ const assertNameIsFree = async (name: string, ownId?: string): Promise<void> => 
 
   if (takenBy && takenBy !== ownId) throw new ConflictError(SUPPLIER_NAME_TAKEN_MESSAGE);
 };
-
-const isForeignKeyViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === FOREIGN_KEY_VIOLATION_CODE;
 
 export const suppliersService = {
   findAll: async (query: SuppliersQuery) => {
