@@ -13,17 +13,32 @@ type CreateTestInventoryItemOptions = Partial<
     | "minStockLevel"
     | "reorderPoint"
     | "reorderQuantity"
-    | "supplier"
+    | "supplierId"
   >
 > & {
+  // Name; finds or creates the supplier and links the item.
+  supplier?: string;
   // Accept money as a string for ergonomics; Prisma coerces it to Decimal.
   unitCost?: string;
 };
 
-export const createTestInventoryItem = (
+const findOrCreateSupplier = async (name: string): Promise<string> => {
+  const existing = await prisma.supplier.findFirst({
+    where: { name: { equals: name, mode: "insensitive" } },
+  });
+
+  return (existing ?? (await prisma.supplier.create({ data: { name } }))).id;
+};
+
+export const createTestInventoryItem = async (
   options: CreateTestInventoryItemOptions = {},
-): Promise<InventoryItem> =>
-  prisma.inventoryItem.create({
+): Promise<InventoryItem> => {
+  const supplierId =
+    options.supplier === undefined
+      ? options.supplierId
+      : await findOrCreateSupplier(options.supplier);
+
+  return prisma.inventoryItem.create({
     data: {
       name: options.name ?? "Cordless Drill",
       serialNumber: options.serialNumber ?? `SN-${randomUUID().slice(0, 8)}`,
@@ -32,7 +47,8 @@ export const createTestInventoryItem = (
       minStockLevel: options.minStockLevel ?? 5,
       ...(options.reorderPoint !== undefined && { reorderPoint: options.reorderPoint }),
       ...(options.reorderQuantity !== undefined && { reorderQuantity: options.reorderQuantity }),
-      ...(options.supplier !== undefined && { supplier: options.supplier }),
+      ...(supplierId !== undefined && { supplierId }),
       ...(options.unitCost !== undefined && { unitCost: options.unitCost }),
     },
   });
+};

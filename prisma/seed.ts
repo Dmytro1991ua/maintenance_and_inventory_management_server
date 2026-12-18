@@ -12,6 +12,11 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "../src/generated/prisma/client";
+import {
+  mapSerialNumbersToSupplierNames,
+  SEED_SUPPLIER_EMAIL_SUFFIX,
+  SEED_SUPPLIERS,
+} from "./seed-suppliers";
 
 type ChecklistTemplateSeed = { category: InventoryCategory; items: string[] };
 
@@ -101,7 +106,7 @@ type SeedItem = {
   // minStockLevel and the daily job orders a minStockLevel top-up.
   reorderPoint?: number;
   reorderQuantity?: number;
-  supplier?: string;
+  supplierName?: string;
 };
 
 // Standard purchase cost per unit, keyed by serial number, as money strings.
@@ -213,7 +218,7 @@ const inventoryItems: SeedItem[] = [
     minStockLevel: 10,
     reorderPoint: 15,
     reorderQuantity: 50,
-    supplier: "Grainger Industrial Supply",
+    supplierName: "Grainger Industrial Supply",
   },
   {
     category: "PLUMBING",
@@ -230,7 +235,7 @@ const inventoryItems: SeedItem[] = [
     minStockLevel: 12,
     reorderPoint: 20,
     reorderQuantity: 60,
-    supplier: "HVAC Depot",
+    supplierName: "HVAC Depot",
   },
   {
     category: "TOOLS",
@@ -317,7 +322,7 @@ const inventoryItems: SeedItem[] = [
     quantity: 2,
     minStockLevel: 3,
     reorderQuantity: 10,
-    supplier: "SafetyFirst Co.",
+    supplierName: "SafetyFirst Co.",
   }, // low stock — will auto-reorder on the next daily run
   {
     category: "BUILDING_MATERIALS",
@@ -334,7 +339,7 @@ const inventoryItems: SeedItem[] = [
     quantity: 4,
     minStockLevel: 5,
     reorderQuantity: 12,
-    supplier: "Grainger Industrial Supply",
+    supplierName: "Grainger Industrial Supply",
   }, // low stock — will auto-reorder on the next daily run
   {
     category: "PLUMBING",
@@ -1417,6 +1422,67 @@ const maintenanceTasks: SeedTask[] = [
   },
 ];
 
+// Runs once, so later deploys keep people's edits: any supplier with a demo email means it
+// ran. The first run also fills migrated suppliers and links existing items; later runs link
+// only the items they just created.
+const seedSuppliers = async (newSerialNumbers: Set<string>): Promise<void> => {
+  const isFirstRun =
+    (await prisma.supplier.count({
+      where: { email: { endsWith: SEED_SUPPLIER_EMAIL_SUFFIX } },
+    })) === 0;
+
+  if (isFirstRun) {
+    for (const { name, contactName, phone, email, notes, isActive } of SEED_SUPPLIERS) {
+      const existing = await prisma.supplier.findFirst({
+        where: { name: { equals: name, mode: "insensitive" } },
+      });
+
+      if (!existing) {
+        await prisma.supplier.create({
+          data: { name, contactName, phone, email, notes, isActive },
+        });
+        continue;
+      }
+
+      await prisma.supplier.updateMany({
+        where: { id: existing.id, contactName: null, phone: null, email: null, notes: null },
+        data: { contactName, phone, email, notes },
+      });
+    }
+  }
+
+  const suppliers = await prisma.supplier.findMany({ select: { id: true, name: true } });
+  const supplierIdByName = new Map(suppliers.map(({ id, name }) => [name.toLowerCase(), id]));
+  let linkedItems = 0;
+  let missingSuppliers = 0;
+
+  // Over all items, so a new one gets the supplier a fresh database would give it.
+  for (const [serialNumber, supplierName] of mapSerialNumbersToSupplierNames(inventoryItems)) {
+    if (!isFirstRun && !newSerialNumbers.has(serialNumber)) continue;
+
+    const supplierId = supplierIdByName.get(supplierName.toLowerCase());
+
+    // Renamed or deleted since: skip it, never fail the deploy.
+    if (!supplierId) {
+      missingSuppliers++;
+      continue;
+    }
+
+    const { count } = await prisma.inventoryItem.updateMany({
+      where: { serialNumber, supplierId: null },
+      data: { supplierId },
+    });
+
+    linkedItems += count;
+  }
+
+  console.log(
+    isFirstRun
+      ? `✅ Seeded suppliers: ${SEED_SUPPLIERS.length} demo suppliers, ${linkedItems} stock items linked`
+      : `ℹ️  Demo suppliers already seeded: ${linkedItems} new stock items linked, ${missingSuppliers} skipped (supplier gone)`,
+  );
+};
+
 const seed = async (): Promise<void> => {
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
 
@@ -1453,10 +1519,21 @@ const seed = async (): Promise<void> => {
     console.log(`✅ Seeded demo user: ${user.email} (${user.roles.join(", ")})`);
   }
 
+  const existingSerialNumbers = new Set(
+    (await prisma.inventoryItem.findMany({ select: { serialNumber: true } })).map(
+      ({ serialNumber }) => serialNumber,
+    ),
+  );
+  const newSerialNumbers = new Set(
+    inventoryItems
+      .map(({ serialNumber }) => serialNumber)
+      .filter((serialNumber) => !existingSerialNumbers.has(serialNumber)),
+  );
+
   const { count } = await prisma.inventoryItem.createMany({
     // Merge each item's standard cost from UNIT_COSTS; items absent from the map
     // are seeded unpriced (unitCost null).
-    data: inventoryItems.map((item) => ({
+    data: inventoryItems.map(({ supplierName: _supplierName, ...item }) => ({
       ...item,
       ...(UNIT_COSTS[item.serialNumber] && { unitCost: UNIT_COSTS[item.serialNumber] }),
     })),
@@ -1466,6 +1543,8 @@ const seed = async (): Promise<void> => {
   console.log(
     `✅ Seeded inventory: ${count} new items added (${inventoryItems.length - count} already existed)`,
   );
+
+  await seedSuppliers(newSerialNumbers);
 
   const seedDay = startOfUtcDay(new Date());
 

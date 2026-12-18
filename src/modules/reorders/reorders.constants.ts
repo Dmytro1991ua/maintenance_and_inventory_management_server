@@ -22,7 +22,10 @@ export const REORDER_SELECT = {
       quantity: true,
       minStockLevel: true,
       reorderPoint: true,
-      supplier: true,
+      supplierId: true,
+      supplierRecord: {
+        select: { name: true, contactName: true, phone: true, email: true },
+      },
     },
   },
 } satisfies Prisma.ReorderSelect;

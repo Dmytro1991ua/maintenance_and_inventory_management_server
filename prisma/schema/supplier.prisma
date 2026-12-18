@@ -1,0 +1,15 @@
+// Unique ignoring case through a lower(name) index that only the migration SQL declares.
+model Supplier {
+  id          String          @id @default(uuid())
+  name        String
+  contactName String?
+  phone       String?
+  email       String?
+  notes       String?
+  isActive    Boolean         @default(true)
+  items       InventoryItem[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("suppliers")
+}

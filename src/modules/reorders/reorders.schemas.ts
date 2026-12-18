@@ -65,6 +65,14 @@ export const ReorderSchema = z
       minStockLevel: z.number().int(),
       reorderPoint: z.number().int().nullable(),
       supplier: z.string().nullable(),
+      supplierId: z.uuid().nullable(),
+      supplierContact: z
+        .object({
+          contactName: z.string().nullable(),
+          phone: z.string().nullable(),
+          email: z.string().nullable(),
+        })
+        .nullable(),
     }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

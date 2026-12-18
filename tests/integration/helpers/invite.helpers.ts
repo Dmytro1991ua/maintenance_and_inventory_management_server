@@ -1,14 +1,16 @@
 import { Role } from "../../../src/generated/prisma/client";
 import { prisma } from "../../../src/config";
 
-export const createTestInvite = async (options: {
-  email?: string;
-  role?: Role;
-  token?: string;
-  expiresAt?: Date;
-  usedAt?: Date | null;
-  createdAt?: Date;
-} = {}) => {
+export const createTestInvite = async (
+  options: {
+    email?: string;
+    role?: Role;
+    token?: string;
+    expiresAt?: Date;
+    usedAt?: Date | null;
+    createdAt?: Date;
+  } = {},
+) => {
   const expiresAt = options.expiresAt ?? new Date(Date.now() + 48 * 60 * 60 * 1000);
 
   return prisma.userInvite.create({

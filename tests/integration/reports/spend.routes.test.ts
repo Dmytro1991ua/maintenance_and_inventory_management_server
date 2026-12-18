@@ -36,7 +36,10 @@ const received = async ({
   raised = null,
   paid = null,
 }: ReceivedOrder) => {
-  const part = await prisma.inventoryItem.findUniqueOrThrow({ where: { id: itemId } });
+  const part = await prisma.inventoryItem.findUniqueOrThrow({
+    where: { id: itemId },
+    include: { supplierRecord: true },
+  });
 
   return prisma.reorder.create({
     data: {
@@ -46,7 +49,7 @@ const received = async ({
       unitCostAtRaise: raised,
       receivedUnitCost: paid,
       receivedAt,
-      receivedSupplier: part.supplier,
+      receivedSupplier: part.supplierRecord?.name ?? null,
       receivedCategory: part.category,
     },
   });
@@ -314,7 +317,7 @@ describe("GET /api/v1/reports/spend — past spend stays put when an item change
     // The item changes supplier and category after the purchase.
     await prisma.inventoryItem.update({
       where: { id: part.id },
-      data: { supplier: "Grainger", category: "TOOLS" },
+      data: { supplierRecord: { create: { name: "Grainger" } }, category: "TOOLS" },
     });
 
     const day = (offset: number) =>
@@ -340,7 +343,10 @@ describe("GET /api/v1/reports/spend — past spend stays put when an item change
       .patch(`/api/v1/reorders/${order.id}/receive`)
       .set(authHeader(signTestAccessToken(manager)))
       .send({ receivedUnitCost: "5.00" });
-    await prisma.inventoryItem.update({ where: { id: part.id }, data: { supplier: "Acme" } });
+    await prisma.inventoryItem.update({
+      where: { id: part.id },
+      data: { supplierRecord: { create: { name: "Acme" } } },
+    });
 
     const stored = await prisma.reorder.findUniqueOrThrow({ where: { id: order.id } });
 

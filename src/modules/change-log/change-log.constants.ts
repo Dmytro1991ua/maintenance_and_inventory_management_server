@@ -84,9 +84,17 @@ export const AUDITED_FIELDS: Record<ChangeLogEntity, readonly string[]> = {
     "minStockLevel",
     "reorderPoint",
     "reorderQuantity",
-    "supplier",
+    "supplierId",
     "unitCost",
   ] satisfies Prisma.InventoryItemScalarFieldEnum[],
+  SUPPLIER: [
+    "name",
+    "contactName",
+    "phone",
+    "email",
+    "notes",
+    "isActive",
+  ] satisfies Prisma.SupplierScalarFieldEnum[],
 };
 
 // A delete records every row it erases or unlinks, so its time grows with the history.

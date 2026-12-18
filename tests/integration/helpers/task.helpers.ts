@@ -39,10 +39,7 @@ export const createTestTask = (options: CreateTestTaskOptions = {}): Promise<Tas
     },
   });
 
-export const createTestChecklistTemplate = (
-  category: string,
-  items: string[],
-) =>
+export const createTestChecklistTemplate = (category: string, items: string[]) =>
   prisma.checklistTemplate.upsert({
     where: { category: category as never },
     update: { items },

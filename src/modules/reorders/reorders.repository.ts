@@ -121,7 +121,7 @@ export const reordersRepository = {
         select: {
           inventoryItemId: true,
           quantity: true,
-          inventoryItem: { select: { supplier: true, category: true } },
+          inventoryItem: { select: { supplierRecord: { select: { name: true } }, category: true } },
         },
       });
 
@@ -129,7 +129,7 @@ export const reordersRepository = {
       await tx.reorder.update({
         where: { id },
         data: {
-          receivedSupplier: inventoryItem.supplier,
+          receivedSupplier: inventoryItem.supplierRecord?.name ?? null,
           receivedCategory: inventoryItem.category,
         },
       });

@@ -14,6 +14,7 @@ const LOCKABLE_TABLES = {
   RECURRING_TASK: Prisma.sql`recurring_tasks`,
   USER: Prisma.sql`users`,
   INVENTORY_ITEM: Prisma.sql`inventory_items`,
+  SUPPLIER: Prisma.sql`suppliers`,
 };
 
 // Rows that point at a record, by the column that does the pointing.
