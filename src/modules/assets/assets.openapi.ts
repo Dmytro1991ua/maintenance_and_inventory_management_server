@@ -153,7 +153,7 @@ registry.registerPath({
   method: "delete",
   path: "/assets/{id}",
   description:
-    "Delete an asset. ADMIN only. Tasks recorded against it are preserved; their asset link is cleared.",
+    "Delete an asset. ADMIN only. Tasks recorded against it are preserved; their asset link is cleared. Its downtime events and meters (with their readings) are deleted with it.",
   tags: ["Assets"],
   security: bearerAuth,
   request: { params: AssetIdParamSchema },
@@ -165,6 +165,11 @@ registry.registerPath({
     },
     404: {
       description: "Asset not found",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description:
+        "The asset has open or in-progress tasks, or its meters drive maintenance schedules; set it to RETIRED instead",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
   },

@@ -187,12 +187,53 @@ describe("errorHandler", () => {
 
     it("should not map other Prisma error codes to 409", () => {
       const mockRes = buildRes();
+      const foreignKey = new Prisma.PrismaClientKnownRequestError("Foreign key violation", {
+        code: "P2003",
+        clientVersion: "7.8.0",
+      });
+
+      errorHandler(foreignKey, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+    });
+
+    it("should map a record deleted mid-request (P2025) to 404 NOT_FOUND", () => {
+      const mockRes = buildRes();
       const notFound = new Prisma.PrismaClientKnownRequestError("Record not found", {
         code: "P2025",
         clientVersion: "7.8.0",
       });
 
       errorHandler(notFound, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(mockRes.json).toHaveBeenCalledWith({
+        success: false,
+        error: { code: "NOT_FOUND", message: "The record no longer exists" },
+      });
+    });
+  });
+
+  describe("when the router cannot decode a URL parameter", () => {
+    const buildUndecodableParamError = () =>
+      Object.assign(new URIError("Failed to decode param '%E0%A4%A'"), { status: 400 });
+
+    it("should respond 400 with a generic message", () => {
+      const mockRes = buildRes();
+
+      errorHandler(buildUndecodableParamError(), buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(400);
+      expect(mockRes.json).toHaveBeenCalledWith({
+        success: false,
+        error: { code: "REQUEST_ERROR", message: "Malformed request" },
+      });
+    });
+
+    it("should still treat a URIError without the 400 tag as unexpected", () => {
+      const mockRes = buildRes();
+
+      errorHandler(new URIError("URI malformed"), buildReq(), mockRes, next);
 
       expect(mockRes.status).toHaveBeenCalledWith(500);
     });

@@ -53,6 +53,10 @@ registry.registerPath({
       description: "Invalid credentials",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
+    403: {
+      description: "The account has been deactivated",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
     429: { description: "Too many attempts — rate limited" },
   },
 });
@@ -70,6 +74,10 @@ registry.registerPath({
     },
     401: {
       description: "Missing, invalid, expired, or reused refresh token",
+      content: { "application/json": { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: "The account has been deactivated; all its sessions are revoked",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
   },

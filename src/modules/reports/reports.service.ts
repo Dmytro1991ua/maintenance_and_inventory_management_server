@@ -16,7 +16,26 @@ const DEFAULT_SPEND_RANGE_DAYS = 365;
 const DEFAULT_COMPLIANCE_RANGE_DAYS = 90;
 const ALLOWED_DAYS_AFTER_DUE_DAY = 3;
 
+// Caps the rows built in SQL: a typo'd year once ran the server out of memory.
+const MAX_REPORT_BUCKETS = 1000;
+// The shortest month is used, so the estimate never undercounts.
+const MIN_BUCKET_DAYS: Record<ThroughputGranularity, number> = { day: 1, week: 7, month: 28 };
+
 const round1 = (n: number | null): number | null => (n == null ? null : Math.round(n * 10) / 10);
+
+const assertSeriesRange = (from: Date, to: Date, groupBy: ThroughputGranularity): void => {
+  if (from > to) {
+    throw new BadRequestError("`from` must be on or before `to`");
+  }
+
+  const buckets = (to.getTime() - from.getTime()) / (MIN_BUCKET_DAYS[groupBy] * MS_PER_DAY);
+
+  if (buckets > MAX_REPORT_BUCKETS) {
+    throw new BadRequestError(
+      `Range too long for groupBy=${groupBy}: at most ${MAX_REPORT_BUCKETS} buckets. Shorten the range or group by a longer period.`,
+    );
+  }
+};
 
 export const reportsService = {
   getAssetReliability: async (query: AssetReportQuery) => {
@@ -61,9 +80,7 @@ export const reportsService = {
     const to = query.to ?? new Date();
     const from = query.from ?? new Date(to.getTime() - DEFAULT_SPEND_RANGE_DAYS * MS_PER_DAY);
 
-    if (from > to) {
-      throw new BadRequestError("`from` must be on or before `to`");
-    }
+    assertSeriesRange(from, to, query.groupBy);
 
     const [summary, series, bySupplier, byCategory, laborSummary, laborSeries] = await Promise.all([
       reportsRepository.getSpendSummary(from, to),
@@ -110,9 +127,7 @@ export const reportsService = {
     const to = query.to ?? new Date();
     const from = query.from ?? new Date(to.getTime() - DEFAULT_RANGE_DAYS * MS_PER_DAY);
 
-    if (from > to) {
-      throw new BadRequestError("`from` must be on or before `to`");
-    }
+    assertSeriesRange(from, to, groupBy);
 
     const [series, summary] = await Promise.all([
       reportsRepository.getThroughputSeries(from, to, groupBy),

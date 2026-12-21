@@ -68,7 +68,7 @@ registry.registerPath({
       content: { "application/json": { schema: ThroughputResponseSchema } },
     },
     400: {
-      description: "Invalid range (`from` after `to`)",
+      description: "Invalid range: `from` after `to`, or more than 1000 buckets for the groupBy",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
     403: {
@@ -92,7 +92,7 @@ registry.registerPath({
       content: { "application/json": { schema: SpendResponseSchema } },
     },
     400: {
-      description: "Invalid range (`from` after `to`)",
+      description: "Invalid range: `from` after `to`, or more than 1000 buckets for the groupBy",
       content: { "application/json": { schema: ErrorResponseSchema } },
     },
     403: {
