@@ -1,11 +1,6 @@
 import { Prisma } from "../../generated/prisma/client";
+import { normalizeSearch } from "../../utils";
 import type { AssetCategory, AssetStatus } from "./assets.schemas";
-
-const normalizeSearch = (search?: string): string | undefined => {
-  const normalizedSearch = search?.trim();
-
-  return normalizedSearch || undefined;
-};
 
 /** Formats in UTC, not the server locale, so the stored calendar day never shifts. */
 export const buildWarrantyExpiringMessage = (name: string, expiresAt: Date): string => {

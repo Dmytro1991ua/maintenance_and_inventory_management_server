@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
 import { endOfDayIfDateOnly } from "../../utils";
 
 const DowntimeReasonEnum = z.enum(["BREAKDOWN", "PLANNED"]);
@@ -15,12 +16,9 @@ export const DowntimeParamsSchema = z.object({
 
 export const DowntimeQuerySchema = z
   .object({
-    from: z.coerce.date().optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
+    from: DateInput.optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
     // A plain date includes that whole day.
-    to: z.preprocess(
-      endOfDayIfDateOnly,
-      z.coerce.date().optional().openapi({ example: "2026-06-30" }),
-    ),
+    to: z.preprocess(endOfDayIfDateOnly, DateInput.optional().openapi({ example: "2026-06-30" })),
   })
   .openapi("DowntimeQuery");
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
 import { INVENTORY_CATEGORIES } from "../inventory/inventory.constants";
 import { MAX_METER_READING } from "../meters/meters.constants";
 
@@ -43,7 +44,7 @@ export const CreateTimeRecurringTaskSchema = z
       .min(1, { error: "Interval must be at least 1 day" })
       .max(365, { error: "Interval cannot exceed 365 days" })
       .openapi({ example: 90 }),
-    firstDueAt: z.coerce.date().openapi({ example: "2026-09-01T00:00:00.000Z" }),
+    firstDueAt: DateInput.openapi({ example: "2026-09-01T00:00:00.000Z" }),
     assetId: z.uuid({ error: "Invalid asset ID" }).optional(),
   })
   .strict()
@@ -131,7 +132,7 @@ export const RecurringTaskSchema = z
     firstDueReading: z.number().int().nullable(),
     nextDueReading: z.number().int().nullable(),
     isActive: z.boolean(),
-    createdBy: z.uuid(),
+    createdBy: z.uuid().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

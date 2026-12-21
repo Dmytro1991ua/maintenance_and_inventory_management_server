@@ -1,4 +1,5 @@
 import { Prisma } from "../../generated/prisma/client";
+import { normalizeSearch } from "../../utils";
 
 export const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ");
 
@@ -16,7 +17,7 @@ export const buildSuppliersWhere = (
   search?: string,
   isActive?: boolean,
 ): Prisma.SupplierWhereInput | undefined => {
-  const normalizedSearch = search?.trim();
+  const normalizedSearch = normalizeSearch(search);
 
   if (!normalizedSearch && isActive === undefined) return undefined;
 

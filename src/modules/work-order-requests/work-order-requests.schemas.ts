@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
 import { TaskCategoryEnum } from "../tasks/tasks.schemas";
 import { WORK_ORDER_REQUEST_STATUSES } from "./work-order-requests.constants";
 
@@ -41,7 +42,7 @@ export const CreateWorkOrderRequestSchema = z
 export const ApproveWorkOrderRequestSchema = z
   .object({
     assignedTo: z.uuid({ error: "Invalid user ID" }).optional(),
-    dueDate: z.coerce.date().optional().openapi({ example: "2026-09-15T00:00:00.000Z" }),
+    dueDate: DateInput.optional().openapi({ example: "2026-09-15T00:00:00.000Z" }),
   })
   .strict()
   .openapi("ApproveWorkOrderRequestInput");
@@ -72,12 +73,15 @@ export const WorkOrderRequestSchema = z
     priority: PriorityEnum,
     status: WorkOrderRequestStatusEnum,
     assetId: z.uuid().nullable(),
-    requestedBy: z.uuid(),
+    requestedBy: z.uuid().nullable(),
     reviewedBy: z.uuid().nullable(),
     reviewedAt: z.iso.datetime().nullable(),
     rejectionReason: z.string().nullable(),
     taskId: z.uuid().nullable(),
-    requester: z.object({ id: z.uuid(), userName: z.string(), email: z.email() }),
+    requester: z
+      .object({ id: z.uuid(), userName: z.string(), email: z.email() })
+      .nullable()
+      .openapi({ description: "null when the requester's account was deleted" }),
     reviewer: z.object({ id: z.uuid(), userName: z.string(), email: z.email() }).nullable(),
     asset: z.object({ id: z.uuid(), name: z.string(), serialNumber: z.string() }).nullable(),
     createdAt: z.iso.datetime(),

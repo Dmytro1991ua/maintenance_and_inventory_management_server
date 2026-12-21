@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import { EmailInput } from "../../shared/email.schema";
+
 export const InviteUserSchema = z
   .object({
-    email: z.email({ error: "Invalid email address" }).openapi({ example: "jane@example.com" }),
+    email: EmailInput.openapi({ example: "jane@example.com" }),
     // ADMIN role is intentionally excluded — admin access is granted only via
     // PATCH /users/:id/roles after a user has joined.
     role: z.enum(["MANAGER", "TECHNICIAN"]).openapi({ example: "TECHNICIAN" }),

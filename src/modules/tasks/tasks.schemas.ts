@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
+import { MAX_DB_INTEGER } from "../../shared/number.schema";
 import { INVENTORY_CATEGORIES } from "../inventory/inventory.constants";
 
 export const TaskCategoryEnum = z.enum(INVENTORY_CATEGORIES);
@@ -19,8 +21,8 @@ export const TasksQuerySchema = z
     category: TaskCategoryEnum.optional().openapi({ example: "HVAC" }),
     assignedTo: z.uuid().optional().openapi({ example: "f47ac10b-58cc-4372-a567-0e02b2c3d479" }),
     overdue: z.stringbool().optional().openapi({ example: true }),
-    dueDateFrom: z.coerce.date().optional().openapi({ example: "2026-07-21T00:00:00.000Z" }),
-    dueDateTo: z.coerce.date().optional().openapi({ example: "2026-07-27T23:59:59.999Z" }),
+    dueDateFrom: DateInput.optional().openapi({ example: "2026-07-21T00:00:00.000Z" }),
+    dueDateTo: DateInput.optional().openapi({ example: "2026-07-27T23:59:59.999Z" }),
     recurringTaskId: z
       .uuid()
       .optional()
@@ -51,7 +53,8 @@ export const CreateTaskSchema = z
       .uuid({ error: "Invalid asset ID" })
       .optional()
       .openapi({ example: "f47ac10b-58cc-4372-a567-0e02b2c3d479" }),
-    dueDate: z.coerce.date().optional().openapi({ example: "2026-07-01T00:00:00.000Z" }),
+    // null means "no due date".
+    dueDate: DateInput.nullable().optional().openapi({ example: "2026-07-01T00:00:00.000Z" }),
   })
   .strict()
   .openapi("CreateTaskInput");
@@ -68,7 +71,7 @@ export const UpdateTaskSchema = z
     category: TaskCategoryEnum.nullable().optional(),
     assignedTo: z.uuid({ error: "Invalid user ID" }).nullable().optional(),
     assetId: z.uuid({ error: "Invalid asset ID" }).nullable().optional(),
-    dueDate: z.coerce.date().nullable().optional(),
+    dueDate: DateInput.nullable().optional(),
   })
   .strict()
   .openapi("UpdateTaskInput");
@@ -96,9 +99,17 @@ export const CompleteTaskSchema = z
       .array(
         z.object({
           inventoryItemId: z.uuid({ error: "Invalid inventory item ID" }),
-          quantity: z.number().int().min(1, { error: "Quantity must be at least 1" }),
+          quantity: z
+            .number()
+            .int()
+            .min(1, { error: "Quantity must be at least 1" })
+            .max(MAX_DB_INTEGER),
         }),
       )
+      // Lines are checked one by one, so a repeated item could exceed the stock.
+      .refine((parts) => new Set(parts.map((part) => part.inventoryItemId)).size === parts.length, {
+        error: "List each inventory item once, with its total quantity",
+      })
       .default([])
       .openapi({
         example: [{ inventoryItemId: "f47ac10b-58cc-4372-a567-0e02b2c3d479", quantity: 2 }],
