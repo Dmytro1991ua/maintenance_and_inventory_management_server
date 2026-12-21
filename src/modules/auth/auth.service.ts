@@ -13,12 +13,8 @@ import {
 import { UserStatus } from "../../generated/prisma/client";
 import { emailService } from "../../shared/email.service";
 import { invitesRepository } from "../users/invites.repository";
-import {
-  BCRYPT_SALT_ROUNDS,
-  DUMMY_HASH,
-  PASSWORD_RESET_TOKEN_TTL_SECONDS,
-  REFRESH_TOKEN_TTL_SECONDS,
-} from "./auth.constants";
+import { BCRYPT_SALT_ROUNDS, DUMMY_HASH, REFRESH_TOKEN_TTL_SECONDS } from "./auth.constants";
+import { releasePasswordReset, replacePasswordReset } from "./auth.password-reset";
 import { authRepository } from "./auth.repository";
 import {
   AcceptInviteInput,
@@ -71,38 +67,29 @@ const signRefreshToken = (userId: string, tokenId: string): string =>
     expiresIn: env.REFRESH_TOKEN_EXPIRES_IN as SignOptions["expiresIn"],
   });
 
-// Reuse detection is called when a refresh token is NOT found in Redis.
-//
-// CASE A — garbage token (fake / expired / tampered)
-//   → jwt.verify throws JsonWebTokenError → nothing to wipe, return silently
-//
-// CASE B — token was real but already rotated out of Redis
-//   → jwt.verify succeeds (we signed it) → stolen token being replayed
-//   → wipe ALL sessions for this user across every device immediately
+// Atomic, so two refreshes with one token can't both get it.
+const CLAIM_REFRESH_TOKEN_SCRIPT = `
+local token = redis.call("GET", KEYS[1])
+if token then
+  redis.call("DEL", KEYS[1])
+  redis.call("SREM", KEYS[2], ARGV[1])
+end
+return token
+`;
 
-const handleReuseAttack = async (token: string): Promise<void> => {
-  let decoded: jwt.JwtPayload;
+const claimRefreshToken = async (userId: string, tokenId: string): Promise<boolean> => {
+  const token = await redis.eval(
+    CLAIM_REFRESH_TOKEN_SCRIPT,
+    2,
+    getRefreshTokenKey(userId, tokenId),
+    getUserSessionKey(userId),
+    tokenId,
+  );
 
-  try {
-    decoded = jwt.verify(token, env.REFRESH_TOKEN_SECRET) as jwt.JwtPayload;
-  } catch (err) {
-    if (err instanceof jwt.JsonWebTokenError) return; // Case A — garbage, nothing to wipe
-
-    throw err; // unexpected error
-  }
-
-  // Case B — valid signature but not in Redis → stolen token replayed
-  try {
-    logger.warn(
-      { userId: decoded.sub },
-      "Refresh token reuse attack detected — wiping all sessions",
-    );
-
-    if (decoded.sub) await revokeAllSessions(decoded.sub);
-  } catch (err) {
-    logger.error({ err }, "Failed to wipe sessions during reuse attack");
-  }
+  return token !== null;
 };
+
+const RESET_LINK_INVALID_MESSAGE = "Reset link is invalid or has expired";
 
 export const authService = {
   register: async (input: RegisterInput) => {
@@ -150,34 +137,33 @@ export const authService = {
     return { accessToken, refreshToken, roles };
   },
   refresh: async (incomingToken: string) => {
-    // Decode without verifying — need userId + tokenId for Redis lookup
-    // before verification. jwt.decode never throws.
-    const decodedToken = jwt.decode(incomingToken) as jwt.JwtPayload | null;
+    // Verify first: a forged token never touches Redis.
+    let decodedToken: jwt.JwtPayload | string;
 
-    if (!decodedToken?.sub || !decodedToken?.jti) throw new UnauthorizedError("Invalid token");
+    try {
+      decodedToken = jwt.verify(incomingToken, env.REFRESH_TOKEN_SECRET);
+    } catch (err) {
+      if (err instanceof jwt.JsonWebTokenError) throw new UnauthorizedError("Invalid token");
 
-    const { sub: userId, jti: tokenId } = decodedToken;
+      throw err;
+    }
 
-    // Redis is source of truth — not here means invalid or already rotated
-    const storedToken = await redis.get(getRefreshTokenKey(userId, tokenId));
-
-    if (!storedToken) {
-      await handleReuseAttack(incomingToken);
-
+    if (typeof decodedToken === "string" || !decodedToken.sub || !decodedToken.jti) {
       throw new UnauthorizedError("Invalid token");
     }
 
-    // Verify JWT signature + expiry now that Redis confirms it exists
-    try {
-      jwt.verify(incomingToken, env.REFRESH_TOKEN_SECRET);
-    } catch (err) {
-      if (err instanceof jwt.JsonWebTokenError) {
-        await deleteRefreshToken(userId, tokenId);
+    const { sub: userId, jti: tokenId } = decodedToken;
 
-        throw new UnauthorizedError("Invalid token");
-      }
+    // Signed but already used: a replay, so log out every device.
+    if (!(await claimRefreshToken(userId, tokenId))) {
+      logger.warn({ userId }, "Refresh token reuse attack detected — wiping all sessions");
 
-      throw err;
+      // Still 401, not 500, if the wipe fails.
+      await revokeAllSessions(userId).catch((err: unknown) =>
+        logger.error({ err }, "Failed to wipe sessions during reuse attack"),
+      );
+
+      throw new UnauthorizedError("Invalid token");
     }
 
     // Load user — only after Redis confirms session is valid.
@@ -196,9 +182,7 @@ export const authService = {
       throw new ForbiddenError("Your account has been deactivated");
     }
 
-    // Refresh Token Rotation — old token dies, new pair issued
-    await deleteRefreshToken(userId, tokenId);
-
+    // Refresh Token Rotation — the old token is already gone, a new pair is issued.
     const newTokenId = uuid();
     const roles = user.roles.map(String);
 
@@ -231,13 +215,9 @@ export const authService = {
     // The caller gets 204 regardless, so there's no timing difference to exploit.
     if (!user) return;
 
+    // Only the newest link works: storing it cancels the one before.
     const token = uuid();
-    await redis.set(
-      getPasswordResetTokenKey(token),
-      user.id,
-      "EX",
-      PASSWORD_RESET_TOKEN_TTL_SECONDS,
-    );
+    await replacePasswordReset(user.id, token);
 
     const resetUrl = `${env.APP_URL}/reset-password?token=${token}`;
 
@@ -254,12 +234,19 @@ export const authService = {
     const tokenKey = getPasswordResetTokenKey(input.token);
     const userId = await redis.get(tokenKey);
 
-    if (!userId) throw new BadRequestError("Reset link is invalid or has expired");
+    if (!userId) throw new BadRequestError(RESET_LINK_INVALID_MESSAGE);
 
     const hashed = await bcrypt.hash(input.newPassword, BCRYPT_SALT_ROUNDS);
 
-    // Delete token first — single-use, even if the password update fails below
-    await redis.del(tokenKey);
+    // Single use: only the request that deletes the key goes on.
+    if ((await redis.del(tokenKey)) === 0) throw new BadRequestError(RESET_LINK_INVALID_MESSAGE);
+
+    await releasePasswordReset(userId, input.token);
+
+    // The account may have been deleted since the link was sent.
+    if (!(await authRepository.findById(userId))) {
+      throw new BadRequestError(RESET_LINK_INVALID_MESSAGE);
+    }
 
     await authRepository.updatePassword(userId, hashed);
 

@@ -216,10 +216,15 @@ describe("authService", () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe("refresh", () => {
+    // The old token is claimed atomically (GET + DEL + SREM in one Lua script):
+    // eval returns the stored value when this call won it, null when it was
+    // already used.
+    const claimSucceeds = () => mockRedis.eval.mockResolvedValue("stored-token-value");
+    const claimFails = () => mockRedis.eval.mockResolvedValue(null);
+
     it("should rotate the token when it is found in Redis and valid", async () => {
-      mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-      mockRedis.get.mockResolvedValue("stored-token-value");
       mockedJwt.verify.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
+      claimSucceeds();
       authRepositoryMock.findById.mockResolvedValue(buildUser({ id: "user-1" }));
       mockedJwt.sign
         .mockReturnValueOnce("new-access-token")
@@ -231,10 +236,9 @@ describe("authService", () => {
       expect(result.refreshToken).toBe("new-refresh-token");
     });
 
-    it("should remove the old token and store the new one as two separate Redis operations", async () => {
-      mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-      mockRedis.get.mockResolvedValue("stored-token-value");
+    it("should claim the old token atomically, then store the new one", async () => {
       mockedJwt.verify.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
+      claimSucceeds();
       authRepositoryMock.findById.mockResolvedValue(buildUser({ id: "user-1" }));
       mockedJwt.sign
         .mockReturnValueOnce("new-access-token")
@@ -242,32 +246,54 @@ describe("authService", () => {
 
       await authService.refresh("incoming-refresh-token");
 
-      expect(mockRedis.pipeline).toHaveBeenCalledTimes(2);
+      expect(mockRedis.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        2,
+        "auth:refresh:user-1:old-token-id",
+        "auth:sessions:user-1",
+        "old-token-id",
+      );
+      expect(mockRedis.pipeline).toHaveBeenCalledTimes(1);
     });
 
     it("should throw UnauthorizedError when the token is malformed (missing sub/jti)", async () => {
-      mockedJwt.decode.mockReturnValue(null);
+      mockedJwt.verify.mockReturnValue({ sub: "user-1" });
 
       await expect(authService.refresh("garbage-token")).rejects.toThrow(UnauthorizedError);
+
+      expect(mockRedis.eval).not.toHaveBeenCalled();
     });
 
-    describe("when the token is not found in Redis", () => {
-      it("should throw UnauthorizedError and NOT wipe sessions for a garbage token (Case A)", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "token-id" });
-        mockRedis.get.mockResolvedValue(null);
+    describe("when the signature check fails", () => {
+      it("should throw UnauthorizedError without touching Redis", async () => {
         mockedJwt.verify.mockImplementation(() => {
           throw new jwt.JsonWebTokenError("invalid signature");
         });
 
-        await expect(authService.refresh("garbage-token")).rejects.toThrow(UnauthorizedError);
+        await expect(authService.refresh("tampered-token")).rejects.toThrow(UnauthorizedError);
+
+        expect(mockRedis.eval).not.toHaveBeenCalled();
+        expect(mockRedis.smembers).not.toHaveBeenCalled();
+        expect(mockRedis.pipeline).not.toHaveBeenCalled();
+      });
+
+      it("should rethrow an unexpected (non-JsonWebTokenError) verify failure instead of swallowing it", async () => {
+        mockedJwt.verify.mockImplementation(() => {
+          throw new Error("Unexpected verify failure");
+        });
+
+        await expect(authService.refresh("some-token")).rejects.toThrow(
+          "Unexpected verify failure",
+        );
 
         expect(mockRedis.smembers).not.toHaveBeenCalled();
       });
+    });
 
-      it("should wipe all sessions for a valid but already-rotated token (Case B — reuse attack)", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-        mockRedis.get.mockResolvedValue(null);
+    describe("when a validly signed token is no longer in Redis (reuse attack)", () => {
+      it("should wipe all sessions and throw UnauthorizedError", async () => {
         mockedJwt.verify.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
+        claimFails();
         mockRedis.smembers.mockResolvedValue(["token-id-1", "token-id-2"]);
 
         await expect(authService.refresh("stolen-token")).rejects.toThrow(UnauthorizedError);
@@ -275,10 +301,9 @@ describe("authService", () => {
         expect(mockRedis.smembers).toHaveBeenCalledWith("auth:sessions:user-1");
       });
 
-      it("should log a warning when a reuse attack is detected", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-        mockRedis.get.mockResolvedValue(null);
+      it("should log a warning", async () => {
         mockedJwt.verify.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
+        claimFails();
         mockRedis.smembers.mockResolvedValue(["token-id-1"]);
 
         await authService.refresh("stolen-token").catch(() => {});
@@ -286,24 +311,9 @@ describe("authService", () => {
         expect(loggerMock.warn).toHaveBeenCalled();
       });
 
-      it("should rethrow an unexpected (non-JsonWebTokenError) verify failure instead of swallowing it", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-        mockRedis.get.mockResolvedValue(null);
-        mockedJwt.verify.mockImplementation(() => {
-          throw new Error("Unexpected jwt failure");
-        });
-
-        await expect(authService.refresh("garbage-token")).rejects.toThrow(
-          "Unexpected jwt failure",
-        );
-
-        expect(mockRedis.smembers).not.toHaveBeenCalled();
-      });
-
-      it("should still throw UnauthorizedError when wiping sessions fails during a reuse attack", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
-        mockRedis.get.mockResolvedValue(null);
+      it("should still throw UnauthorizedError when wiping sessions fails", async () => {
         mockedJwt.verify.mockReturnValue({ sub: "user-1", jti: "old-token-id" });
+        claimFails();
         mockRedis.smembers.mockRejectedValueOnce(new Error("Redis connection lost"));
 
         await expect(authService.refresh("stolen-token")).rejects.toThrow(UnauthorizedError);
@@ -312,37 +322,11 @@ describe("authService", () => {
       });
     });
 
-    describe("when the token is found in Redis but signature verification fails", () => {
-      it("should delete the token and throw UnauthorizedError for a JsonWebTokenError", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "token-id" });
-        mockRedis.get.mockResolvedValue("stored-token-value");
-        mockedJwt.verify.mockImplementation(() => {
-          throw new jwt.JsonWebTokenError("invalid signature");
-        });
-
-        await expect(authService.refresh("tampered-token")).rejects.toThrow(UnauthorizedError);
-
-        expect(mockRedis.pipeline).toHaveBeenCalled();
-      });
-
-      it("should rethrow an unexpected (non-JsonWebTokenError) verify failure instead of swallowing it", async () => {
-        mockedJwt.decode.mockReturnValue({ sub: "user-1", jti: "token-id" });
-        mockRedis.get.mockResolvedValue("stored-token-value");
-        mockedJwt.verify.mockImplementation(() => {
-          throw new Error("Unexpected verify failure");
-        });
-
-        await expect(authService.refresh("some-token")).rejects.toThrow(
-          "Unexpected verify failure",
-        );
-      });
-    });
-
     it("should throw UnauthorizedError when the user no longer exists", async () => {
-      mockedJwt.decode.mockReturnValue({ sub: "deleted-user", jti: "token-id" });
-      mockRedis.get.mockResolvedValue("stored-token-value");
       mockedJwt.verify.mockReturnValue({ sub: "deleted-user", jti: "token-id" });
+      claimSucceeds();
       authRepositoryMock.findById.mockResolvedValue(null);
+      mockRedis.smembers.mockResolvedValue([]);
 
       await expect(authService.refresh("token-for-deleted-user")).rejects.toThrow(
         UnauthorizedError,
