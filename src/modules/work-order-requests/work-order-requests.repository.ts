@@ -1,6 +1,6 @@
 import { prisma } from "../../config";
-import { Prisma } from "../../generated/prisma/client";
-import { getSkipValue, getTotalPages, resolveSortField } from "../../utils";
+import { Prisma, type WorkOrderRequestStatus } from "../../generated/prisma/client";
+import { getSkipValue, getTotalPages, normalizeSearch, resolveSortField } from "../../utils";
 import {
   WORK_ORDER_REQUEST_ENTITY_ALLOWED_SORT_FIELDS,
   WORK_ORDER_REQUEST_ENTITY_DEFAULT_SORT_FIELD,
@@ -17,7 +17,7 @@ const buildWhere = (
   status: WorkOrderRequestsQuery["status"],
   requestedBy?: string,
 ): Prisma.WorkOrderRequestWhereInput | undefined => {
-  const normalizedSearch = search?.trim() || undefined;
+  const normalizedSearch = normalizeSearch(search);
 
   if (!normalizedSearch && !status && !requestedBy) return undefined;
 
@@ -31,6 +31,23 @@ const buildWhere = (
       ],
     }),
   };
+};
+
+// Throws to refuse a review of a request in this status.
+type AssertPending = (status: WorkOrderRequestStatus) => void;
+
+const lockForReview = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  assertPending: AssertPending,
+): Promise<void> => {
+  await tx.$queryRaw`SELECT 1 FROM work_order_requests WHERE id = ${id} FOR UPDATE`;
+  const { status } = await tx.workOrderRequest.findUniqueOrThrow({
+    where: { id },
+    select: { status: true },
+  });
+
+  assertPending(status);
 };
 
 export const workOrderRequestsRepository = {
@@ -68,22 +85,52 @@ export const workOrderRequestsRepository = {
       select: WORK_ORDER_REQUEST_SELECT,
     }),
 
-  approve: (id: string, { taskId, reviewedBy }: { taskId: string; reviewedBy: string }) =>
-    prisma.workOrderRequest.update({
-      where: { id },
-      data: { status: "APPROVED", taskId, reviewedBy, reviewedAt: new Date() },
-      select: WORK_ORDER_REQUEST_SELECT,
+  // Locked and re-checked in the write's transaction: of two reviews only one wins.
+  approve: <T extends { id: string }>(
+    id: string,
+    {
+      reviewedBy,
+      assertPending,
+      createTask,
+    }: {
+      reviewedBy: string;
+      assertPending: AssertPending;
+      createTask: (tx: Prisma.TransactionClient) => Promise<T>;
+    },
+  ) =>
+    prisma.$transaction(async (tx) => {
+      await lockForReview(tx, id, assertPending);
+
+      const task = await createTask(tx);
+      const request = await tx.workOrderRequest.update({
+        where: { id },
+        data: { status: "APPROVED", taskId: task.id, reviewedBy, reviewedAt: new Date() },
+        select: WORK_ORDER_REQUEST_SELECT,
+      });
+
+      return { request, task };
     }),
 
-  reject: (id: string, { reason, reviewedBy }: { reason: string; reviewedBy: string }) =>
-    prisma.workOrderRequest.update({
-      where: { id },
-      data: {
-        status: "REJECTED",
-        rejectionReason: reason,
-        reviewedBy,
-        reviewedAt: new Date(),
-      },
-      select: WORK_ORDER_REQUEST_SELECT,
+  reject: (
+    id: string,
+    {
+      reason,
+      reviewedBy,
+      assertPending,
+    }: { reason: string; reviewedBy: string; assertPending: AssertPending },
+  ) =>
+    prisma.$transaction(async (tx) => {
+      await lockForReview(tx, id, assertPending);
+
+      return tx.workOrderRequest.update({
+        where: { id },
+        data: {
+          status: "REJECTED",
+          rejectionReason: reason,
+          reviewedBy,
+          reviewedAt: new Date(),
+        },
+        select: WORK_ORDER_REQUEST_SELECT,
+      });
     }),
 };

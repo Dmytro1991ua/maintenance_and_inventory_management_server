@@ -1,6 +1,11 @@
 import { logger } from "../../config";
 import { ConflictError, ForbiddenError } from "../../errors";
-import { NotificationType, Role } from "../../generated/prisma/client";
+import {
+  NotificationType,
+  type Prisma,
+  Role,
+  type WorkOrderRequestStatus,
+} from "../../generated/prisma/client";
 import { findOrThrow, isAdminOrManager } from "../../utils";
 import { assetsRepository } from "../assets/assets.repository";
 import { notificationsService } from "../notifications/notifications.service";
@@ -20,12 +25,19 @@ import type {
 
 type RequestingUser = { id: string; roles: Role[] };
 
+const assertPending = (status: WorkOrderRequestStatus): void => {
+  if (status !== "PENDING") throw new ConflictError(ALREADY_REVIEWED_MESSAGE);
+};
+
 const notifyRequester = async (
-  requestedBy: string,
+  requestedBy: string | null,
   requestId: string,
   type: NotificationType,
   message: string,
 ): Promise<void> => {
+  // The requester's account was deleted: nobody to tell.
+  if (!requestedBy) return;
+
   try {
     await notificationsService.createMany(type, [
       { type, message, userId: requestedBy, relatedEntityId: requestId },
@@ -75,9 +87,7 @@ export const workOrderRequestsService = {
       WORK_ORDER_REQUEST_NOT_FOUND_MESSAGE,
     );
 
-    if (request.status !== "PENDING") {
-      throw new ConflictError(ALREADY_REVIEWED_MESSAGE);
-    }
+    assertPending(request.status);
 
     const createTaskData: CreateTask = {
       title: request.title,
@@ -89,12 +99,16 @@ export const workOrderRequestsService = {
       ...(body.dueDate && { dueDate: body.dueDate }),
     };
 
-    const task = await tasksService.create(createTaskData);
+    await tasksService.validateCreate(createTaskData);
 
-    const updated = await workOrderRequestsRepository.approve(id, {
-      taskId: task.id,
+    const { request: updated, task } = await workOrderRequestsRepository.approve(id, {
       reviewedBy: requestingUser.id,
+      assertPending,
+      createTask: (tx: Prisma.TransactionClient) =>
+        tasksService.createInTransaction(tx, createTaskData),
     });
+
+    tasksService.sendAssignmentEmail(task);
 
     await notifyRequester(
       request.requestedBy,
@@ -112,13 +126,12 @@ export const workOrderRequestsService = {
       WORK_ORDER_REQUEST_NOT_FOUND_MESSAGE,
     );
 
-    if (request.status !== "PENDING") {
-      throw new ConflictError(ALREADY_REVIEWED_MESSAGE);
-    }
+    assertPending(request.status);
 
     const updated = await workOrderRequestsRepository.reject(id, {
       reason: body.reason,
       reviewedBy: requestingUser.id,
+      assertPending,
     });
 
     await notifyRequester(
