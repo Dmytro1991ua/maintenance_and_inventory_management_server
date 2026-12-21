@@ -7,10 +7,13 @@ import {
   createTestTask,
 } from "../helpers";
 
-// Fixed dates, well clear of any DST change, so the interval arithmetic doesn't
-// depend on the machine's timezone. PAST is always due; FUTURE never is.
+// PAST is many intervals behind; FUTURE is never due. JUST_DUE fell due an hour
+// ago, so one run advances it by exactly one interval.
 const PAST = new Date("2026-01-05T00:00:00.000Z");
 const FUTURE = new Date("2999-01-01T00:00:00.000Z");
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const JUST_DUE = new Date(Date.now() - 60 * 60 * 1000);
+const afterOneWeek = (date: Date) => new Date(date.getTime() + 7 * MS_PER_DAY).toISOString();
 
 const tasksFor = (recurringTaskId: string) =>
   prisma.task.findMany({ where: { recurringTaskId }, orderBy: { createdAt: "asc" } });
@@ -27,7 +30,7 @@ describe("generateRecurringTasks", () => {
       priority: "HIGH",
       category: "HVAC",
       assignedTo: technician.id,
-      nextDueAt: PAST,
+      nextDueAt: JUST_DUE,
     });
 
     await generateRecurringTasks();
@@ -43,15 +46,15 @@ describe("generateRecurringTasks", () => {
       status: "OPEN",
       recurringTaskId: schedule.id,
     });
-    expect(tasks[0].dueDate?.toISOString()).toBe(PAST.toISOString());
+    expect(tasks[0].dueDate?.toISOString()).toBe(JUST_DUE.toISOString());
   });
 
   it("should advance the schedule by its interval from the previous due date", async () => {
-    const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: PAST });
+    const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: JUST_DUE });
 
     await generateRecurringTasks();
 
-    expect(await nextDueAt(schedule.id)).toBe("2026-01-12T00:00:00.000Z");
+    expect(await nextDueAt(schedule.id)).toBe(afterOneWeek(JUST_DUE));
   });
 
   it("should skip schedules that aren't due yet, leaving them untouched", async () => {
@@ -96,14 +99,17 @@ describe("generateRecurringTasks", () => {
   describe("inactive default assignee", () => {
     it("should create the task unassigned, and still advance the schedule", async () => {
       const technician = await createTechnicianUser({ status: "INACTIVE" });
-      const schedule = await createTestRecurringTask({ assignedTo: technician.id });
+      const schedule = await createTestRecurringTask({
+        assignedTo: technician.id,
+        nextDueAt: JUST_DUE,
+      });
 
       await generateRecurringTasks();
 
       const tasks = await tasksFor(schedule.id);
       expect(tasks).toHaveLength(1);
       expect(tasks[0].assignedTo).toBeNull();
-      expect(await nextDueAt(schedule.id)).toBe("2026-01-12T00:00:00.000Z");
+      expect(await nextDueAt(schedule.id)).toBe(afterOneWeek(JUST_DUE));
     });
 
     it("should assign it again once the assignee is reactivated", async () => {
@@ -125,7 +131,10 @@ describe("generateRecurringTasks", () => {
       async (status) => {
         const technician = await createTechnicianUser();
         await createTestTask({ assignedTo: technician.id, status });
-        const schedule = await createTestRecurringTask({ assignedTo: technician.id });
+        const schedule = await createTestRecurringTask({
+          assignedTo: technician.id,
+          nextDueAt: JUST_DUE,
+        });
 
         await generateRecurringTasks();
 
@@ -133,7 +142,7 @@ describe("generateRecurringTasks", () => {
         expect(tasks).toHaveLength(1);
         expect(tasks[0].assignedTo).toBeNull();
         // The schedule still advances: a PM task is never silently dropped.
-        expect(await nextDueAt(schedule.id)).toBe("2026-01-12T00:00:00.000Z");
+        expect(await nextDueAt(schedule.id)).toBe(afterOneWeek(JUST_DUE));
       },
     );
 
@@ -151,33 +160,52 @@ describe("generateRecurringTasks", () => {
     );
   });
 
-  // Pinned current behaviour (not necessarily desirable): the due date advances
-  // from the PREVIOUS due date, not from today, so a schedule that fell several
-  // intervals behind catches up one task per run instead of jumping to the present.
+  // A schedule that fell behind skips ahead: one task for the latest missed slot,
+  // then the next slot after now, instead of one stale task per run.
   describe("catching up an overdue schedule", () => {
-    it("should generate one task per run, advancing one interval at a time", async () => {
+    const WEEK = 7 * MS_PER_DAY;
+
+    const expectLatestMissedSlot = (dueDate: Date | null | undefined, now: number) => {
+      const due = dueDate?.getTime() ?? Number.NaN;
+
+      expect((due - PAST.getTime()) % WEEK).toBe(0);
+      expect(due).toBeLessThanOrEqual(now);
+      expect(due).toBeGreaterThan(now - WEEK);
+    };
+
+    it("should create one task for the latest missed slot and move the schedule past now", async () => {
       const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: PAST });
-
-      await generateRecurringTasks();
-      await generateRecurringTasks();
-
-      const tasks = await tasksFor(schedule.id);
-      expect(tasks.map((t) => t.dueDate?.toISOString())).toEqual([
-        "2026-01-05T00:00:00.000Z",
-        "2026-01-12T00:00:00.000Z",
-      ]);
-      expect(await nextDueAt(schedule.id)).toBe("2026-01-19T00:00:00.000Z");
-    });
-
-    it("should generate a stale task for a schedule resumed after a long pause", async () => {
-      const schedule = await createTestRecurringTask({ isActive: false, nextDueAt: PAST });
-      await prisma.recurringTask.update({ where: { id: schedule.id }, data: { isActive: true } });
+      const now = Date.now();
 
       await generateRecurringTasks();
 
       const tasks = await tasksFor(schedule.id);
       expect(tasks).toHaveLength(1);
-      expect(tasks[0].dueDate?.toISOString()).toBe(PAST.toISOString());
+      expectLatestMissedSlot(tasks[0].dueDate, now);
+
+      const following = new Date((tasks[0].dueDate?.getTime() ?? 0) + WEEK).toISOString();
+      expect(await nextDueAt(schedule.id)).toBe(following);
+    });
+
+    it("should create nothing more on the next run", async () => {
+      const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: PAST });
+
+      await generateRecurringTasks();
+      await generateRecurringTasks();
+
+      expect(await tasksFor(schedule.id)).toHaveLength(1);
+    });
+
+    it("should not create a stale task for a schedule resumed after a long pause", async () => {
+      const schedule = await createTestRecurringTask({ isActive: false, nextDueAt: PAST });
+      await prisma.recurringTask.update({ where: { id: schedule.id }, data: { isActive: true } });
+      const now = Date.now();
+
+      await generateRecurringTasks();
+
+      const tasks = await tasksFor(schedule.id);
+      expect(tasks).toHaveLength(1);
+      expectLatestMissedSlot(tasks[0].dueDate, now);
     });
   });
 

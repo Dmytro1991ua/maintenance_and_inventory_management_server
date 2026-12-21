@@ -1,6 +1,10 @@
 import { logger, prisma } from "../../../config";
-import { createScheduledTask } from "../../../modules/recurring-tasks/recurring-tasks.generation";
+import {
+  createScheduledTask,
+  lockScheduleAssignee,
+} from "../../../modules/recurring-tasks/recurring-tasks.generation";
 import { recurringTasksRepository } from "../../../modules/recurring-tasks/recurring-tasks.repository";
+import { getTimeScheduleSlots } from "../../../modules/recurring-tasks/recurring-tasks.utils";
 import { assertNoFailures } from "../runJob";
 
 type DueSchedule = Awaited<ReturnType<typeof recurringTasksRepository.findDue>>[number];
@@ -10,12 +14,25 @@ const generateTaskAndAdvance = async (schedule: DueSchedule): Promise<boolean> =
 
   if (!intervalDays || !nextDueAt) return false;
 
-  await prisma.$transaction(async (tx) => {
-    await createScheduledTask(tx, schedule, { dueDate: nextDueAt });
-    await recurringTasksRepository.advanceNextDueAt(schedule.id, intervalDays, nextDueAt, tx);
-  });
+  const { dueDate, followingDueAt } = getTimeScheduleSlots(nextDueAt, intervalDays, new Date());
 
-  return true;
+  return prisma.$transaction(async (tx) => {
+    await lockScheduleAssignee(tx, schedule);
+
+    // A run that loses the guarded move creates nothing.
+    const isAdvanced = await recurringTasksRepository.advanceNextDueAt(
+      schedule.id,
+      nextDueAt,
+      followingDueAt,
+      tx,
+    );
+
+    if (!isAdvanced) return false;
+
+    await createScheduledTask(tx, schedule, { dueDate });
+
+    return true;
+  });
 };
 
 export const generateRecurringTasks = async (): Promise<void> => {
