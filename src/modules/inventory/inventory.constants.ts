@@ -15,10 +15,12 @@ export const INVENTORY_STATUSES = ["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"] as c
 
 type InventoryStatusKey = (typeof INVENTORY_STATUSES)[number];
 
+// Every item falls in exactly one status (an empty item with no minimum is OUT_OF_STOCK).
 export const INVENTORY_STATUS_SQL: Record<InventoryStatusKey, Prisma.Sql> = {
-  IN_STOCK: Prisma.sql`quantity >= "minStockLevel"`,
+  IN_STOCK: Prisma.sql`quantity > 0 AND quantity >= "minStockLevel"`,
   LOW_STOCK: Prisma.sql`quantity > 0 AND quantity < "minStockLevel"`,
-  OUT_OF_STOCK: Prisma.sql`quantity = 0`,
+  // <= 0 also catches rows that went negative before the fix.
+  OUT_OF_STOCK: Prisma.sql`quantity <= 0`,
 };
 
 export const INVENTORY_SELECT = {
@@ -62,7 +64,8 @@ export const INVENTORY_SQL_SELECT = Prisma.sql`
 // Single source of truth for "what counts as low stock" — shared by the
 // paginated lowStock=true query and the unpaginated job lookup, so the
 // definition can't drift between the two.
-export const LOW_STOCK_CONDITION = Prisma.sql`quantity < "minStockLevel"`;
+// Low or out of stock: everything not IN_STOCK, including an empty item with no minimum.
+export const LOW_STOCK_CONDITION = Prisma.sql`NOT (${INVENTORY_STATUS_SQL.IN_STOCK})`;
 
 export const INVENTORY_ENTITY_ALLOWED_SORT_FIELDS = [
   "name",

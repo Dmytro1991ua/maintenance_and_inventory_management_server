@@ -1,5 +1,6 @@
 import { prisma } from "../../config";
 import { Role, TaskStatus, UserStatus } from "../../generated/prisma/client";
+import { INVENTORY_STATUS_SQL } from "../inventory/inventory.constants";
 import { METER_DUE_SOON_PERCENT } from "../recurring-tasks/recurring-tasks.constants";
 
 const startOfCurrentMonth = (): Date => {
@@ -44,7 +45,7 @@ export const dashboardRepository = {
       }),
       prisma.task.count({ where: { createdAt: { gte: monthStart } } }),
       prisma.task.count({
-        where: { status: TaskStatus.DONE, updatedAt: { gte: monthStart } },
+        where: { status: TaskStatus.DONE, completedAt: { gte: monthStart } },
       }),
       prisma.$queryRaw<[{ avg_days: number | null }]>`
         SELECT AVG(
@@ -65,9 +66,9 @@ export const dashboardRepository = {
       >`
         SELECT
           COUNT(*)::int                                                           AS total,
-          COUNT(*) FILTER (WHERE quantity >= "minStockLevel")::int               AS in_stock,
-          COUNT(*) FILTER (WHERE quantity > 0 AND quantity < "minStockLevel")::int AS low_stock,
-          COUNT(*) FILTER (WHERE quantity = 0)::int                              AS out_of_stock
+          COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.IN_STOCK})::int     AS in_stock,
+          COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.LOW_STOCK})::int    AS low_stock,
+          COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.OUT_OF_STOCK})::int AS out_of_stock
         FROM inventory_items
       `,
       prisma.task.groupBy({
@@ -172,7 +173,7 @@ export const dashboardRepository = {
         where: {
           assignedTo: userId,
           status: TaskStatus.DONE,
-          updatedAt: { gte: monthStart },
+          completedAt: { gte: monthStart },
         },
       }),
     ]);

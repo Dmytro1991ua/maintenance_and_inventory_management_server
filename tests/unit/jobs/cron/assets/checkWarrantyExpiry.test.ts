@@ -1,5 +1,10 @@
 import { NotificationType, Role } from "../../../../../src/generated/prisma/client";
-import { assetsRepositoryMock, loggerMock, usersRepositoryMock } from "../../../../mocks";
+import {
+  assetsRepositoryMock,
+  loggerMock,
+  notificationsRepositoryMock,
+  usersRepositoryMock,
+} from "../../../../mocks";
 
 jest.mock("../../../../../src/modules/assets/assets.repository", () => ({
   assetsRepository: assetsRepositoryMock,
@@ -7,6 +12,10 @@ jest.mock("../../../../../src/modules/assets/assets.repository", () => ({
 
 jest.mock("../../../../../src/modules/users/users.repository", () => ({
   usersRepository: usersRepositoryMock,
+}));
+
+jest.mock("../../../../../src/modules/notifications/notifications.repository", () => ({
+  notificationsRepository: notificationsRepositoryMock,
 }));
 
 jest.mock("../../../../../src/modules/notifications/notifications.service", () => ({
@@ -52,6 +61,22 @@ describe("checkWarrantyExpiry", () => {
       expect.objectContaining({ userId: "manager-1", relatedEntityId: "asset-1" }),
     ]);
     expect(assetsRepositoryMock.markWarrantyReminded).toHaveBeenCalledWith(["asset-1"]);
+  });
+
+  it("should clear the asset's earlier unread reminder before sending the new one", async () => {
+    assetsRepositoryMock.findWarrantyExpiring.mockResolvedValue([buildAsset()]);
+    usersRepositoryMock.findByRoles.mockResolvedValue([{ id: "admin-1" }]);
+    createManyMock.mockResolvedValue({ created: 1, skipped: 0 });
+
+    await checkWarrantyExpiry();
+
+    expect(notificationsRepositoryMock.markRelatedAsRead).toHaveBeenCalledWith(
+      NotificationType.WARRANTY_EXPIRING,
+      "asset-1",
+    );
+    expect(notificationsRepositoryMock.markRelatedAsRead.mock.invocationCallOrder[0]).toBeLessThan(
+      createManyMock.mock.invocationCallOrder[0],
+    );
   });
 
   it("should format the date in UTC regardless of server locale", async () => {

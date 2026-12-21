@@ -81,6 +81,7 @@ export const notificationsRepositoryMock = {
   findActiveDuplicateKeys: jest.fn(),
   update: jest.fn(),
   markAllAsRead: jest.fn(),
+  markRelatedAsRead: jest.fn(),
   delete: jest.fn(),
 };
 
