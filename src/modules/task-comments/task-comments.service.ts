@@ -39,7 +39,8 @@ export const taskCommentsService = {
 
     const isAdmin = requestingUser.roles.includes(Role.ADMIN);
 
-    if (!isAdmin && comment.author.id !== requestingUser.id) {
+    // A deleted author's comment (author null) can only be removed by an admin.
+    if (!isAdmin && comment.author?.id !== requestingUser.id) {
       throw new ForbiddenError("You can only delete your own comments");
     }
 

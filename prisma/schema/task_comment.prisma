@@ -1,10 +1,11 @@
 model TaskComment {
   id        String   @id @default(uuid())
   taskId    String
-  authorId  String
+  // Kept when the author is deleted.
+  authorId  String?
   body      String
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  author    User     @relation("TaskCommentAuthor", fields: [authorId], references: [id])
+  author    User?    @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
 
   @@index([taskId, createdAt])
