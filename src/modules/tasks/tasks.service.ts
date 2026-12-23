@@ -36,13 +36,16 @@ const assertAssigneeAvailable = async (
   if (activeTask) throw new ConflictError(ASSIGNEE_BUSY_MESSAGE);
 };
 
+const lockAssignee = (tx: Prisma.TransactionClient, userId: string): Promise<void> =>
+  changeLogRepository.lock(tx, "USER", userId, "update");
+
 // Re-checked with the user row locked, so a concurrent assign or deactivate can't slip in.
 const lockAssigneeAndAssertAvailable = async (
   tx: Prisma.TransactionClient,
   userId: string,
   excludeTaskId?: string,
 ): Promise<void> => {
-  await changeLogRepository.lock(tx, "USER", userId, "update");
+  await lockAssignee(tx, userId);
 
   const assignee = await usersRepository.findStatus(userId, tx);
 
@@ -160,7 +163,7 @@ export const tasksService = {
       await findOrThrow(() => assetsRepository.findById(assetId), ASSET_NOT_FOUND_MESSAGE);
     }
   },
-  lockAssignee: lockAssigneeAndAssertAvailable,
+  lockAssignee,
   // Inside the caller's transaction (work order approval); call validateCreate first.
   createInTransaction: async (tx: Prisma.TransactionClient, data: CreateTask) => {
     if (data.assignedTo) await lockAssigneeAndAssertAvailable(tx, data.assignedTo);

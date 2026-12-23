@@ -2,6 +2,7 @@ import request from "supertest";
 
 import app from "../../../src/app";
 import { prisma } from "../../../src/config";
+import { ALREADY_REVIEWED_MESSAGE } from "../../../src/modules/work-order-requests/work-order-requests.constants";
 
 jest.mock("../../../src/shared/email.service", () => ({
   emailService: { sendTaskAssignment: jest.fn().mockResolvedValue(undefined) },
@@ -71,6 +72,24 @@ describe("reviewing a work order request at the same moment", () => {
 
     expect(statuses(responses)).toEqual([200, 409]);
     expect(await prisma.task.count({ where: { assignedTo: tech.id } })).toBe(1);
+  });
+
+  it("should tell the second of two approvals of one request it was already reviewed", async () => {
+    const manager = await createManagerUser();
+    const requester = await createTechnicianUser();
+    const tech = await createTechnicianUser();
+    const workOrder = await createTestWorkOrderRequest({ requestedBy: requester.id });
+
+    const responses = await Promise.all([
+      approve(manager, workOrder.id, { assignedTo: tech.id }),
+      approve(manager, workOrder.id, { assignedTo: tech.id }),
+    ]);
+
+    expect(statuses(responses)).toEqual([200, 409]);
+    expect(responses.find((r) => r.status === 409)?.body.error.message).toBe(
+      ALREADY_REVIEWED_MESSAGE,
+    );
+    expect(await prisma.task.count()).toBe(1);
   });
 
   it("should leave the request pending when its assignee is busy", async () => {
