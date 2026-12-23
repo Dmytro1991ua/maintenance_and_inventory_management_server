@@ -214,6 +214,50 @@ describe("errorHandler", () => {
     });
   });
 
+  describe("when a database CHECK constraint refuses a write", () => {
+    const CHECK_VIOLATION = { name: "DriverAdapterError", cause: { code: "23514" } };
+    const expectedBody = {
+      success: false,
+      error: {
+        code: "CONFLICT",
+        message:
+          "This change breaks a data rule, such as negative stock. Correct the value and try again.",
+      },
+    };
+
+    it("should map an ORM write's driver-adapter error to 409 CONFLICT", () => {
+      const mockRes = buildRes();
+
+      errorHandler(Object.assign(new Error("check"), CHECK_VIOLATION), buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith(expectedBody);
+    });
+
+    it("should map a raw query's P2010 error to 409 CONFLICT", () => {
+      const mockRes = buildRes();
+      const rawError = new Prisma.PrismaClientKnownRequestError("Raw query failed", {
+        code: "P2010",
+        clientVersion: "7.8.0",
+        meta: { driverAdapterError: CHECK_VIOLATION },
+      });
+
+      errorHandler(rawError, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith(expectedBody);
+    });
+
+    it("should still answer 500 for a different Postgres error code", () => {
+      const mockRes = buildRes();
+      const other = Object.assign(new Error("other"), { cause: { code: "40P01" } });
+
+      errorHandler(other, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+    });
+  });
+
   describe("when the router cannot decode a URL parameter", () => {
     const buildUndecodableParamError = () =>
       Object.assign(new URIError("Failed to decode param '%E0%A4%A'"), { status: 400 });

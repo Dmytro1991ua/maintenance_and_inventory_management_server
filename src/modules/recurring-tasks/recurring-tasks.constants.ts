@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client";
+import { AssetStatus, Prisma } from "../../generated/prisma/client";
 
 const SCHEDULE_FIELDS = {
   id: true,
@@ -52,3 +52,14 @@ export const METER_SCHEDULE_FIXED_MESSAGE =
 
 // A meter schedule is "due soon" within this share of its interval of the next threshold.
 export const METER_DUE_SOON_PERCENT = 10;
+
+// A retired asset gets no more scheduled work; schedules with no asset still run.
+// Jobs and dashboard counts share this, so a schedule nobody runs is never counted as due.
+export const NOT_ON_RETIRED_ASSET = {
+  OR: [{ assetId: null }, { asset: { status: { not: AssetStatus.RETIRED } } }],
+} satisfies Prisma.RecurringTaskWhereInput;
+
+// The same rule for raw SQL on `recurring_tasks rt`.
+export const NOT_ON_RETIRED_ASSET_SQL = Prisma.sql`NOT EXISTS (
+  SELECT 1 FROM assets a WHERE a.id = rt."assetId" AND a.status = 'RETIRED'::"AssetStatus"
+)`;

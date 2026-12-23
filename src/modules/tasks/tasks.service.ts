@@ -160,6 +160,7 @@ export const tasksService = {
       await findOrThrow(() => assetsRepository.findById(assetId), ASSET_NOT_FOUND_MESSAGE);
     }
   },
+  lockAssignee: lockAssigneeAndAssertAvailable,
   // Inside the caller's transaction (work order approval); call validateCreate first.
   createInTransaction: async (tx: Prisma.TransactionClient, data: CreateTask) => {
     if (data.assignedTo) await lockAssigneeAndAssertAvailable(tx, data.assignedTo);

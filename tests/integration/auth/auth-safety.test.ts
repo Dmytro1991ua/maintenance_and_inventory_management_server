@@ -7,6 +7,7 @@ jest.mock("../../../src/shared/email.service", () => ({
   emailService: { sendPasswordReset: jest.fn().mockResolvedValue(undefined) },
 }));
 
+import { authRepository } from "../../../src/modules/auth/auth.repository";
 import {
   replacePasswordReset,
   revokePasswordReset,
@@ -170,5 +171,25 @@ describe("POST /api/v1/auth/refresh sent twice at the same moment", () => {
     // new token depends on timing, so at most one session is left.
     expect(responses.map((r) => r.status).sort()).toEqual([200, 401]);
     expect(await redis.scard(`auth:sessions:${user.id}`)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("POST /api/v1/auth/refresh when the database fails while the user is read", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("should keep the token usable, so the retry does not look like a replay", async () => {
+    const user = await createTestUser({ email: "blip@example.com" });
+    const login = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: user.email, password: DEFAULT_TEST_PASSWORD });
+    const cookie = getRefreshCookie(login);
+    jest.spyOn(authRepository, "findById").mockRejectedValueOnce(new Error("database blip"));
+
+    const failed = await request(app).post("/api/v1/auth/refresh").set("Cookie", cookie);
+    const retried = await request(app).post("/api/v1/auth/refresh").set("Cookie", cookie);
+
+    expect(failed.status).toBe(500);
+    expect(retried.status).toBe(200);
+    expect(await redis.scard(`auth:sessions:${user.id}`)).toBe(1);
   });
 });

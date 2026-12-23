@@ -101,9 +101,12 @@ export const workOrderRequestsService = {
 
     await tasksService.validateCreate(createTaskData);
 
+    const { assignedTo } = body;
+
     const { request: updated, task } = await workOrderRequestsRepository.approve(id, {
       reviewedBy: requestingUser.id,
       assertPending,
+      prepare: assignedTo ? (tx) => tasksService.lockAssignee(tx, assignedTo) : undefined,
       createTask: (tx: Prisma.TransactionClient) =>
         tasksService.createInTransaction(tx, createTaskData),
     });

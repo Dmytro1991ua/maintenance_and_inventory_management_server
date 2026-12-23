@@ -154,20 +154,8 @@ export const authService = {
 
     const { sub: userId, jti: tokenId } = decodedToken;
 
-    // Signed but already used: a replay, so log out every device.
-    if (!(await claimRefreshToken(userId, tokenId))) {
-      logger.warn({ userId }, "Refresh token reuse attack detected — wiping all sessions");
-
-      // Still 401, not 500, if the wipe fails.
-      await revokeAllSessions(userId).catch((err: unknown) =>
-        logger.error({ err }, "Failed to wipe sessions during reuse attack"),
-      );
-
-      throw new UnauthorizedError("Invalid token");
-    }
-
-    // Load user — only after Redis confirms session is valid.
-    // Keeps DB load off the hot path for invalid tokens.
+    // The user is read before the token is used up: a database failure here must
+    // leave the token valid, or the client's retry looks like a replay.
     const user = await authRepository.findById(userId);
 
     if (!user) {
@@ -180,6 +168,18 @@ export const authService = {
       await revokeAllSessions(userId);
 
       throw new ForbiddenError("Your account has been deactivated");
+    }
+
+    // Signed but already used: a replay, so log out every device.
+    if (!(await claimRefreshToken(userId, tokenId))) {
+      logger.warn({ userId }, "Refresh token reuse attack detected — wiping all sessions");
+
+      // Still 401, not 500, if the wipe fails.
+      await revokeAllSessions(userId).catch((err: unknown) =>
+        logger.error({ err }, "Failed to wipe sessions during reuse attack"),
+      );
+
+      throw new UnauthorizedError("Invalid token");
     }
 
     // Refresh Token Rotation — the old token is already gone, a new pair is issued.

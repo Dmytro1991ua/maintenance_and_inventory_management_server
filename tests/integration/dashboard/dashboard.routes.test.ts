@@ -1,10 +1,12 @@
 import request from "supertest";
 
 import app from "../../../src/app";
+import { prisma } from "../../../src/config";
 import {
   authHeader,
   createAdminUser,
   createTechnicianUser,
+  createTestAsset,
   createTestMeter,
   createTestMeterSchedule,
   createTestRecurringTask,
@@ -151,5 +153,26 @@ describe("GET /api/v1/dashboard/stats — schedules", () => {
     const schedules = await getSchedules();
 
     expect(schedules).toEqual({ active: 2, dueThisWeek: 1, meterDueSoon: 1 });
+  });
+  it("should leave out schedules on a retired asset, which no job runs any more", async () => {
+    const retiredAsset = await createTestAsset({ status: "RETIRED" });
+    const timeSchedule = await createTestRecurringTask({
+      nextDueAt: new Date("2020-01-01T00:00:00.000Z"),
+    });
+    await prisma.recurringTask.update({
+      where: { id: timeSchedule.id },
+      data: { assetId: retiredAsset.id },
+    });
+    const meter = await createTestMeter({ currentReading: 1000 });
+    await createTestMeterSchedule({
+      meterId: meter.id,
+      intervalReading: 250,
+      firstDueReading: 1000,
+    });
+    await prisma.asset.update({ where: { id: meter.assetId }, data: { status: "RETIRED" } });
+
+    const schedules = await getSchedules();
+
+    expect(schedules).toEqual({ active: 2, dueThisWeek: 0, meterDueSoon: 0 });
   });
 });

@@ -18,10 +18,30 @@ import { Prisma } from "../generated/prisma/client";
  *                   URIError for a URL parameter it cannot decode
  *   4. Prisma     — known DB errors that map to a 4xx: P2002 unique violation
  *                   (409), P2025 record gone (404) — races that slip past a
- *                   service-level pre-check
+ *                   service-level pre-check; a CHECK violation (409), e.g. an
+ *                   edit to a row that was already negative
  *   5. Unknown    — unexpected crashes, bugs, third-party failures
  */
 const BAD_REQUEST_STATUS = 400;
+
+const CHECK_VIOLATION_CODE = "23514";
+const CHECK_VIOLATION_MESSAGE =
+  "This change breaks a data rule, such as negative stock. Correct the value and try again.";
+
+const PostgresCauseSchema = z.object({ cause: z.object({ code: z.string() }) });
+const RawQueryErrorSchema = z.object({
+  meta: z.object({ driverAdapterError: PostgresCauseSchema }),
+});
+
+// An ORM write fails with a driver-adapter error carrying the Postgres code on
+// `cause`; a raw query wraps the same error in Prisma's P2010 meta.
+const isCheckViolation = (err: unknown): boolean => {
+  const code =
+    PostgresCauseSchema.safeParse(err).data?.cause.code ??
+    RawQueryErrorSchema.safeParse(err).data?.meta.driverAdapterError.cause.code;
+
+  return code === CHECK_VIOLATION_CODE;
+};
 
 const isUndecodableParamError = (err: unknown): boolean =>
   err instanceof URIError && "status" in err && err.status === BAD_REQUEST_STATUS;
@@ -121,6 +141,16 @@ export const errorHandler = (
         code: "CONFLICT",
         message: "A record with these details already exists",
       },
+    });
+    return;
+  }
+
+  if (isCheckViolation(err)) {
+    logger.warn({ method: req.method, path: req.path }, "Check constraint violation");
+
+    res.status(409).json({
+      success: false,
+      error: { code: "CONFLICT", message: CHECK_VIOLATION_MESSAGE },
     });
     return;
   }

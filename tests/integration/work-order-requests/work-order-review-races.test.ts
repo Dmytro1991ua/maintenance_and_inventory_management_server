@@ -100,4 +100,28 @@ describe("reviewing a work order request at the same moment", () => {
 
     expect(response.status).toBe(200);
   });
+  it("should not deadlock with a user delete that has already locked the assignee", async () => {
+    const manager = await createManagerUser();
+    const technician = await createTechnicianUser();
+    const workOrder = await createTestWorkOrderRequest({ requestedBy: technician.id });
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    let approving: Promise<request.Response> | undefined;
+
+    // A user delete locks the user row first, then the requests it unlinks.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${technician.id} FOR UPDATE`;
+        // supertest sends nothing until it is awaited, so start it with then().
+        approving = approve(manager, workOrder.id, { assignedTo: technician.id }).then(
+          (response) => response,
+        );
+        await sleep(1500);
+        await tx.$queryRaw`SELECT 1 FROM work_order_requests WHERE id = ${workOrder.id} FOR UPDATE`;
+      },
+      { timeout: 20000 },
+    );
+
+    expect((await approving)?.status).toBe(200);
+  });
 });

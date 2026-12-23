@@ -1,10 +1,12 @@
 import { prisma } from "../../config";
-import { AssetStatus, Prisma, ScheduleTrigger } from "../../generated/prisma/client";
+import { Prisma, ScheduleTrigger } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages } from "../../utils";
 import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   METER_DUE_SOON_PERCENT,
   METER_SCHEDULE_SELECT,
+  NOT_ON_RETIRED_ASSET,
+  NOT_ON_RETIRED_ASSET_SQL,
   RECURRING_TASK_SELECT,
 } from "./recurring-tasks.constants";
 import type {
@@ -15,11 +17,6 @@ import type {
 } from "./recurring-tasks.schemas";
 
 type ScheduleOwner = { createdBy: string };
-
-// A retired asset gets no more scheduled work; schedules with no asset still run.
-const NOT_ON_RETIRED_ASSET = {
-  OR: [{ assetId: null }, { asset: { status: { not: AssetStatus.RETIRED } } }],
-} satisfies Prisma.RecurringTaskWhereInput;
 
 const createAndRecord = (data: Prisma.RecurringTaskUncheckedCreateInput) =>
   prisma.$transaction(async (tx) => {
@@ -121,9 +118,7 @@ export const recurringTasksRepository = {
         AND (rt."nextDueReading" - m."currentReading")::bigint * 100
             <= rt."intervalReading"::bigint * ${METER_DUE_SOON_PERCENT}
         AND rt."reminderSentForReading" IS DISTINCT FROM rt."nextDueReading"
-        AND NOT EXISTS (
-          SELECT 1 FROM assets a WHERE a.id = rt."assetId" AND a.status = 'RETIRED'::"AssetStatus"
-        )
+        AND ${NOT_ON_RETIRED_ASSET_SQL}
       ORDER BY rt.title
     `,
   // Guarded on the threshold, so a firing in between doesn't mark the new one.

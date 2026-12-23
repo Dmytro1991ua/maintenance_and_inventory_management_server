@@ -86,19 +86,23 @@ export const workOrderRequestsRepository = {
     }),
 
   // Locked and re-checked in the write's transaction: of two reviews only one wins.
+  // `prepare` runs before the request row is locked: user rows go first, like a user delete.
   approve: <T extends { id: string }>(
     id: string,
     {
       reviewedBy,
       assertPending,
+      prepare,
       createTask,
     }: {
       reviewedBy: string;
       assertPending: AssertPending;
+      prepare?: (tx: Prisma.TransactionClient) => Promise<void>;
       createTask: (tx: Prisma.TransactionClient) => Promise<T>;
     },
   ) =>
     prisma.$transaction(async (tx) => {
+      await prepare?.(tx);
       await lockForReview(tx, id, assertPending);
 
       const task = await createTask(tx);
