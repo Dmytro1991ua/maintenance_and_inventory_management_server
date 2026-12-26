@@ -5,7 +5,7 @@ import { changeLogRepository } from "../change-log/change-log.repository";
 import { MAX_METER_READING } from "../meters/meters.constants";
 import { notificationsRepository } from "../notifications/notifications.repository";
 import { ACTIVE_TASK_STATUSES } from "../tasks/tasks.constants";
-import { createScheduledTask } from "./recurring-tasks.generation";
+import { createScheduledTask, lockScheduleAssignee } from "./recurring-tasks.generation";
 import { recurringTasksRepository } from "./recurring-tasks.repository";
 import { buildMeterTaskDescription, nextGridThreshold } from "./recurring-tasks.utils";
 
@@ -42,6 +42,8 @@ export const fireMeterSchedule = async (
 
   try {
     return await prisma.$transaction(async (tx) => {
+      await lockScheduleAssignee(tx, schedule);
+
       const { count } = await tx.recurringTask.updateMany({
         where: { id: schedule.id, isActive: true, nextDueReading: { lte: reading } },
         data: {

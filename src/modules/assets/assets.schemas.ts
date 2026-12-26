@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
 import { ASSET_CATEGORIES, ASSET_STATUSES } from "./assets.constants";
 
 export { ASSET_CATEGORIES };
@@ -23,45 +24,44 @@ export const CreateAssetSchema = z
   .object({
     name: z
       .string()
+      .trim()
       .min(1, { error: "Name is required" })
       .max(100)
       .openapi({ example: "Rooftop HVAC Unit #2" }),
     serialNumber: z
       .string()
+      .trim()
       .min(1, { error: "Serial number is required" })
       .max(100)
       .openapi({ example: "HVAC-RTU-002" }),
     category: AssetCategoryEnum,
     location: z
       .string()
+      .trim()
       .min(1, { error: "Location is required" })
       .max(150)
       .openapi({ example: "Building A — Roof" }),
     status: AssetStatusEnum.default("OPERATIONAL"),
     manufacturer: z.string().max(100).optional().openapi({ example: "Carrier" }),
     model: z.string().max(100).optional().openapi({ example: "48TCED12" }),
-    // .nullable(): z.coerce.date() turns a form's null into new Date(null), i.e. 1970.
-    installDate: z.coerce
-      .date()
-      .nullable()
-      .optional()
-      .openapi({ example: "2021-06-15T00:00:00.000Z" }),
+    // Nullable so a form can send null for "no date".
+    installDate: DateInput.nullable().optional().openapi({ example: "2021-06-15T00:00:00.000Z" }),
     // Stored as a calendar date; any time-of-day is dropped.
-    warrantyExpiresAt: z.coerce.date().nullable().optional().openapi({ example: "2027-06-15" }),
+    warrantyExpiresAt: DateInput.nullable().optional().openapi({ example: "2027-06-15" }),
   })
   .openapi("CreateAssetInput");
 
 export const UpdateAssetSchema = z
   .object({
-    name: z.string().min(1, { error: "Name is required" }).max(100).optional(),
+    name: z.string().trim().min(1, { error: "Name is required" }).max(100).optional(),
     category: AssetCategoryEnum.optional(),
-    location: z.string().min(1, { error: "Location is required" }).max(150).optional(),
+    location: z.string().trim().min(1, { error: "Location is required" }).max(150).optional(),
     status: AssetStatusEnum.optional(),
     manufacturer: z.string().max(100).nullable().optional(),
     model: z.string().max(100).nullable().optional(),
-    installDate: z.coerce.date().nullable().optional(),
+    installDate: DateInput.nullable().optional(),
     // Nullable to clear the warranty.
-    warrantyExpiresAt: z.coerce.date().nullable().optional(),
+    warrantyExpiresAt: DateInput.nullable().optional(),
   })
   .strict()
   .openapi("UpdateAssetInput");

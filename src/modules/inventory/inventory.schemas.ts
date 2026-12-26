@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MoneyInput } from "../../shared/money.schema";
+import { wholeNumberInput } from "../../shared/number.schema";
 import { INVENTORY_CATEGORIES, INVENTORY_STATUSES } from "./inventory.constants";
 
 export { INVENTORY_CATEGORIES };
@@ -24,35 +25,25 @@ export const CreateInventoryItemSchema = z
   .object({
     name: z
       .string()
+      .trim()
       .min(1, { error: "Name is required" })
       .max(100)
       .openapi({ example: "Cordless Drill" }),
     serialNumber: z
       .string()
+      .trim()
       .min(1, { error: "Serial number is required" })
       .max(100)
       .openapi({ example: "SN-00123" }),
     category: InventoryCategoryEnum,
-    quantity: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Quantity cannot be negative" })
-      .openapi({ example: 12 }),
-    minStockLevel: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Min stock level cannot be negative" })
-      .openapi({ example: 5 }),
-    reorderPoint: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Reorder point cannot be negative" })
+    quantity: wholeNumberInput(0, "Quantity cannot be negative").openapi({ example: 12 }),
+    minStockLevel: wholeNumberInput(0, "Min stock level cannot be negative").openapi({
+      example: 5,
+    }),
+    reorderPoint: wholeNumberInput(0, "Reorder point cannot be negative")
       .optional()
       .openapi({ example: 5 }),
-    reorderQuantity: z.coerce
-      .number()
-      .int()
-      .min(1, { error: "Reorder quantity must be at least 1" })
+    reorderQuantity: wholeNumberInput(1, "Reorder quantity must be at least 1")
       .optional()
       .openapi({ example: 20 }),
     supplierId: z.uuid({ error: "Invalid supplier ID" }).optional(),
@@ -73,34 +64,21 @@ export const UpdateInventoryItemSchema = z
   .object({
     name: z
       .string()
+      .trim()
       .min(1, { error: "Name is required" })
       .max(100)
       .optional()
       .openapi({ example: "Cordless Drill (18V)" }),
     category: InventoryCategoryEnum.optional(),
-    quantity: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Quantity cannot be negative" })
-      .optional()
-      .openapi({ example: 8 }),
-    minStockLevel: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Min stock level cannot be negative" })
+    quantity: wholeNumberInput(0, "Quantity cannot be negative").optional().openapi({ example: 8 }),
+    minStockLevel: wholeNumberInput(0, "Min stock level cannot be negative")
       .optional()
       .openapi({ example: 5 }),
-    reorderPoint: z.coerce
-      .number()
-      .int()
-      .min(0, { error: "Reorder point cannot be negative" })
+    reorderPoint: wholeNumberInput(0, "Reorder point cannot be negative")
       .nullable()
       .optional()
       .openapi({ example: 5 }),
-    reorderQuantity: z.coerce
-      .number()
-      .int()
-      .min(1, { error: "Reorder quantity must be at least 1" })
+    reorderQuantity: wholeNumberInput(1, "Reorder quantity must be at least 1")
       .nullable()
       .optional()
       .openapi({ example: 20 }),
@@ -117,11 +95,9 @@ export const InventoryItemIdParamSchema = z.object({
 
 export const RestockInventoryItemSchema = z
   .object({
-    quantityToAdd: z.coerce
-      .number()
-      .int()
-      .min(1, { error: "Quantity to add must be at least 1" })
-      .openapi({ example: 50 }),
+    quantityToAdd: wholeNumberInput(1, "Quantity to add must be at least 1").openapi({
+      example: 50,
+    }),
   })
   .openapi("RestockInventoryItemInput");
 

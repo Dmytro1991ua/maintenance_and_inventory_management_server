@@ -187,12 +187,97 @@ describe("errorHandler", () => {
 
     it("should not map other Prisma error codes to 409", () => {
       const mockRes = buildRes();
+      const foreignKey = new Prisma.PrismaClientKnownRequestError("Foreign key violation", {
+        code: "P2003",
+        clientVersion: "7.8.0",
+      });
+
+      errorHandler(foreignKey, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+    });
+
+    it("should map a record deleted mid-request (P2025) to 404 NOT_FOUND", () => {
+      const mockRes = buildRes();
       const notFound = new Prisma.PrismaClientKnownRequestError("Record not found", {
         code: "P2025",
         clientVersion: "7.8.0",
       });
 
       errorHandler(notFound, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(mockRes.json).toHaveBeenCalledWith({
+        success: false,
+        error: { code: "NOT_FOUND", message: "The record no longer exists" },
+      });
+    });
+  });
+
+  describe("when a database CHECK constraint refuses a write", () => {
+    const CHECK_VIOLATION = { name: "DriverAdapterError", cause: { code: "23514" } };
+    const expectedBody = {
+      success: false,
+      error: {
+        code: "CONFLICT",
+        message:
+          "This change breaks a data rule, such as negative stock. Correct the value and try again.",
+      },
+    };
+
+    it("should map an ORM write's driver-adapter error to 409 CONFLICT", () => {
+      const mockRes = buildRes();
+
+      errorHandler(Object.assign(new Error("check"), CHECK_VIOLATION), buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith(expectedBody);
+    });
+
+    it("should map a raw query's P2010 error to 409 CONFLICT", () => {
+      const mockRes = buildRes();
+      const rawError = new Prisma.PrismaClientKnownRequestError("Raw query failed", {
+        code: "P2010",
+        clientVersion: "7.8.0",
+        meta: { driverAdapterError: CHECK_VIOLATION },
+      });
+
+      errorHandler(rawError, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith(expectedBody);
+    });
+
+    it("should still answer 500 for a different Postgres error code", () => {
+      const mockRes = buildRes();
+      const other = Object.assign(new Error("other"), { cause: { code: "40P01" } });
+
+      errorHandler(other, buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("when the router cannot decode a URL parameter", () => {
+    const buildUndecodableParamError = () =>
+      Object.assign(new URIError("Failed to decode param '%E0%A4%A'"), { status: 400 });
+
+    it("should respond 400 with a generic message", () => {
+      const mockRes = buildRes();
+
+      errorHandler(buildUndecodableParamError(), buildReq(), mockRes, next);
+
+      expect(mockRes.status).toHaveBeenCalledWith(400);
+      expect(mockRes.json).toHaveBeenCalledWith({
+        success: false,
+        error: { code: "REQUEST_ERROR", message: "Malformed request" },
+      });
+    });
+
+    it("should still treat a URIError without the 400 tag as unexpected", () => {
+      const mockRes = buildRes();
+
+      errorHandler(new URIError("URI malformed"), buildReq(), mockRes, next);
 
       expect(mockRes.status).toHaveBeenCalledWith(500);
     });

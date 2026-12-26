@@ -1,5 +1,5 @@
 import { prisma } from "../../config";
-import { Prisma, TaskStatus } from "../../generated/prisma/client";
+import { type InventoryItem, Prisma, type Task, TaskStatus } from "../../generated/prisma/client";
 import { addDays, getSkipValue, getTotalPages, resolveSortField } from "../../utils";
 import { CASCADING_DELETE_TRANSACTION } from "../change-log/change-log.constants";
 import { changeLogRepository } from "../change-log/change-log.repository";
@@ -10,9 +10,23 @@ import {
   TASK_SELECT,
 } from "./tasks.constants";
 import type { CompleteTask, CreateTask, TasksQuery, UpdateTask } from "./tasks.schemas";
+import { buildTasksWhere } from "./tasks.utils";
 
 type CreateTaskInput = CreateTask & { recurringTaskId?: string };
-import { buildTasksWhere } from "./tasks.utils";
+
+// `prepare` runs before the task row is locked (user rows go first, so no
+// deadlock with user delete/deactivate); `assertCanChange` runs on the locked row.
+type TransactionHook = (tx: Prisma.TransactionClient) => Promise<void>;
+type TaskGuards = {
+  prepare?: TransactionHook;
+  assertCanChange?: (task: Task) => void;
+};
+
+// Throws to refuse using `quantity` of `item` (null when it no longer exists).
+export type AssertStockAvailable = (
+  item: InventoryItem | null,
+  quantity: number,
+) => asserts item is InventoryItem;
 
 const createAndRecord = async (tx: Prisma.TransactionClient, data: CreateTaskInput) => {
   const task = await tx.task.create({ data, select: TASK_SELECT });
@@ -28,13 +42,27 @@ const createAndRecord = async (tx: Prisma.TransactionClient, data: CreateTaskInp
   return task;
 };
 
-const updateAndRecord = async (
+// Locks the task so the guards see the state the write will change.
+const lockForUpdate = async (
   tx: Prisma.TransactionClient,
   id: string,
-  data: Prisma.TaskUncheckedUpdateInput,
-) => {
+  { prepare, assertCanChange }: TaskGuards = {},
+): Promise<Task> => {
+  await prepare?.(tx);
   await changeLogRepository.lock(tx, "TASK", id, "update");
   const before = await tx.task.findUniqueOrThrow({ where: { id } });
+
+  assertCanChange?.(before);
+
+  return before;
+};
+
+const writeAndRecord = async (
+  tx: Prisma.TransactionClient,
+  before: Task,
+  data: Prisma.TaskUncheckedUpdateInput,
+) => {
+  const { id } = before;
   const task = await tx.task.update({ where: { id }, data, select: TASK_SELECT });
 
   await changeLogRepository.record(tx, {
@@ -47,6 +75,40 @@ const updateAndRecord = async (
   });
 
   return task;
+};
+
+const updateAndRecord = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  data: Prisma.TaskUncheckedUpdateInput,
+  guards?: TaskGuards,
+) => writeAndRecord(tx, await lockForUpdate(tx, id, guards), data);
+
+// Under the item's row lock, so concurrent completions can't go below zero.
+const consumeStock = async (
+  tx: Prisma.TransactionClient,
+  { inventoryItemId, quantity }: CompleteTask["partsUsed"][number],
+  assertStockAvailable: AssertStockAvailable,
+): Promise<void> => {
+  await changeLogRepository.lock(tx, "INVENTORY_ITEM", inventoryItemId, "update");
+  const before = await tx.inventoryItem.findUnique({ where: { id: inventoryItemId } });
+
+  assertStockAvailable(before, quantity);
+
+  const after = await tx.inventoryItem.update({
+    where: { id: inventoryItemId },
+    data: { quantity: { decrement: quantity } },
+    select: { quantity: true },
+  });
+
+  await changeLogRepository.record(tx, {
+    action: "UPDATE",
+    entityType: "INVENTORY_ITEM",
+    entityId: inventoryItemId,
+    entityLabel: before.name,
+    before,
+    after,
+  });
 };
 
 export const tasksRepository = {
@@ -140,13 +202,18 @@ export const tasksRepository = {
       data: { reminderSentAt: new Date() },
     });
   },
-  create: (data: CreateTask) => prisma.$transaction((tx) => createAndRecord(tx, data)),
-  createFromSchedule: (data: CreateTaskInput, tx: Prisma.TransactionClient) =>
+  create: (data: CreateTask, prepare?: TransactionHook) =>
+    prisma.$transaction(async (tx) => {
+      await prepare?.(tx);
+
+      return createAndRecord(tx, data);
+    }),
+  createInTransaction: (tx: Prisma.TransactionClient, data: CreateTaskInput) =>
     createAndRecord(tx, data),
   // `reminderSentAt` is an internal field (not part of UpdateTask): the service
   // resets it to null when a task is rescheduled, re-arming the due-soon reminder.
-  update: (id: string, data: UpdateTask & { reminderSentAt?: Date | null }) =>
-    prisma.$transaction((tx) => updateAndRecord(tx, id, data)),
+  update: (id: string, data: UpdateTask & { reminderSentAt?: Date | null }, guards?: TaskGuards) =>
+    prisma.$transaction((tx) => updateAndRecord(tx, id, data, guards)),
   setBeforePhoto: async (id: string, beforePhotoUrl: string) =>
     prisma.task.update({
       where: { id },
@@ -159,18 +226,23 @@ export const tasksRepository = {
       data: { afterPhotoUrl },
       select: TASK_SELECT,
     }),
-  complete: async (id: string, { partsUsed }: CompleteTask) =>
+  complete: async (
+    id: string,
+    { partsUsed }: CompleteTask,
+    guards: { assertCanChange: (task: Task) => void; assertStockAvailable: AssertStockAvailable },
+  ) =>
     prisma.$transaction(async (tx) => {
+      const before = await lockForUpdate(tx, id, { assertCanChange: guards.assertCanChange });
+
       if (partsUsed.length > 0) {
-        // Decrement all inventory quantities atomically
-        await Promise.all(
-          partsUsed.map(({ inventoryItemId, quantity }) =>
-            tx.inventoryItem.update({
-              where: { id: inventoryItemId },
-              data: { quantity: { decrement: quantity } },
-            }),
-          ),
+        // Items are locked in id order, so two completions sharing parts can't deadlock.
+        const partsInLockOrder = [...partsUsed].sort((a, b) =>
+          a.inventoryItemId.localeCompare(b.inventoryItemId),
         );
+
+        for (const part of partsInLockOrder) {
+          await consumeStock(tx, part, guards.assertStockAvailable);
+        }
 
         await tx.taskPartUsage.createMany({
           data: partsUsed.map(({ inventoryItemId, quantity }) => ({
@@ -181,16 +253,25 @@ export const tasksRepository = {
         });
       }
 
-      return updateAndRecord(tx, id, { status: TaskStatus.DONE, completedAt: new Date() });
+      return writeAndRecord(tx, before, { status: TaskStatus.DONE, completedAt: new Date() });
     }),
-  cancel: (id: string, { reason, cancelledBy }: { reason: string; cancelledBy: string }) =>
+  cancel: (
+    id: string,
+    { reason, cancelledBy }: { reason: string; cancelledBy: string },
+    assertCanChange: (task: Task) => void,
+  ) =>
     prisma.$transaction((tx) =>
-      updateAndRecord(tx, id, {
-        status: TaskStatus.CANCELLED,
-        cancellationReason: reason,
-        cancelledAt: new Date(),
-        cancelledBy,
-      }),
+      updateAndRecord(
+        tx,
+        id,
+        {
+          status: TaskStatus.CANCELLED,
+          cancellationReason: reason,
+          cancelledAt: new Date(),
+          cancelledBy,
+        },
+        { assertCanChange },
+      ),
     ),
   findActiveForUser: async (
     userId: string,
@@ -204,19 +285,6 @@ export const tasksRepository = {
         ...(excludeTaskId ? { id: { not: excludeTaskId } } : {}),
       },
       select: { id: true },
-    }),
-  resetInProgressForUser: (userId: string): Promise<void> =>
-    prisma.$transaction(async (tx) => {
-      const reset = await tx.task.updateManyAndReturn({
-        where: { assignedTo: userId, status: TaskStatus.IN_PROGRESS },
-        data: { status: TaskStatus.OPEN },
-        select: { id: true, title: true },
-      });
-
-      await changeLogRepository.recordEach(tx, "TASK", reset, {
-        before: { status: TaskStatus.IN_PROGRESS },
-        after: { status: TaskStatus.OPEN },
-      });
     }),
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {

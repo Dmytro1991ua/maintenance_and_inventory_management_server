@@ -1,5 +1,10 @@
-import { env } from "../../config";
-import { BadRequestError, ConflictError, NotFoundError } from "../../errors";
+import { env, logger } from "../../config";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "../../errors";
 import { emailService } from "../../shared/email.service";
 import { addDays } from "../../utils";
 import { invitesRepository } from "./invites.repository";
@@ -33,7 +38,15 @@ export const invitesService = {
     const invite = await invitesRepository.create({ ...data, expiresAt });
     const inviteUrl = `${env.APP_URL}/auth/accept-invite?token=${invite.token}`;
 
-    await emailService.sendInvite(invite.email, inviteUrl, invite.role);
+    try {
+      await emailService.sendInvite(invite.email, inviteUrl, invite.role);
+    } catch (err) {
+      // Nobody received the link, so the invite must not block a retry.
+      logger.error({ err, inviteId: invite.id }, "Failed to send invite email");
+      await invitesRepository.delete(invite.id);
+
+      throw new ServiceUnavailableError("The invite email could not be sent. Please try again.");
+    }
 
     return {
       id: invite.id,

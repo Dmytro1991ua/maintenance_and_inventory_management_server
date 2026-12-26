@@ -5,6 +5,8 @@ import { changeLogRepository } from "../change-log/change-log.repository";
 import {
   METER_DUE_SOON_PERCENT,
   METER_SCHEDULE_SELECT,
+  NOT_ON_RETIRED_ASSET,
+  NOT_ON_RETIRED_ASSET_SQL,
   RECURRING_TASK_SELECT,
 } from "./recurring-tasks.constants";
 import type {
@@ -80,6 +82,7 @@ export const recurringTasksRepository = {
         isActive: true,
         triggerType: ScheduleTrigger.TIME,
         nextDueAt: { lte: new Date() },
+        ...NOT_ON_RETIRED_ASSET,
       },
       select: RECURRING_TASK_SELECT,
     }),
@@ -89,6 +92,7 @@ export const recurringTasksRepository = {
         isActive: true,
         triggerType: ScheduleTrigger.METER,
         ...(meterId && { meterId }),
+        ...NOT_ON_RETIRED_ASSET,
       },
       select: METER_SCHEDULE_SELECT,
     }),
@@ -114,6 +118,7 @@ export const recurringTasksRepository = {
         AND (rt."nextDueReading" - m."currentReading")::bigint * 100
             <= rt."intervalReading"::bigint * ${METER_DUE_SOON_PERCENT}
         AND rt."reminderSentForReading" IS DISTINCT FROM rt."nextDueReading"
+        AND ${NOT_ON_RETIRED_ASSET_SQL}
       ORDER BY rt.title
     `,
   // Guarded on the threshold, so a firing in between doesn't mark the new one.
@@ -158,15 +163,19 @@ export const recurringTasksRepository = {
     }),
   update: (id: string, data: UpdateRecurringTask) => updateAndRecord(id, data),
   setActive: (id: string, isActive: boolean) => updateAndRecord(id, { isActive }),
+  // Guarded on the due date it read: of two overlapping runs only one wins.
   advanceNextDueAt: async (
     id: string,
-    intervalDays: number,
     currentNextDueAt: Date,
+    nextDueAt: Date,
     db: Prisma.TransactionClient = prisma,
-  ): Promise<void> => {
-    const next = new Date(currentNextDueAt);
-    next.setDate(next.getDate() + intervalDays);
-    await db.recurringTask.update({ where: { id }, data: { nextDueAt: next } });
+  ): Promise<boolean> => {
+    const { count } = await db.recurringTask.updateMany({
+      where: { id, isActive: true, nextDueAt: currentNextDueAt },
+      data: { nextDueAt },
+    });
+
+    return count > 0;
   },
   delete: (id: string): Promise<void> =>
     prisma.$transaction(async (tx) => {

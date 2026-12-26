@@ -9,11 +9,17 @@ type TaskAssignmentDetails = {
   dueDate: Date | null;
 };
 
-const getResend = (): Resend => {
+type Email = Parameters<Resend["emails"]["send"]>[0];
+
+// Resend reports a failed send in the result instead of throwing, so check it here.
+const sendEmail = async (email: Email): Promise<void> => {
   if (!env.RESEND_API_KEY) {
     throw new Error("RESEND_API_KEY is not configured");
   }
-  return new Resend(env.RESEND_API_KEY);
+
+  const { error } = await new Resend(env.RESEND_API_KEY).emails.send(email);
+
+  if (error) throw new Error(`Resend could not send the email: ${error.message}`);
 };
 
 const roleLabel: Record<string, string> = {
@@ -23,9 +29,7 @@ const roleLabel: Record<string, string> = {
 
 export const emailService = {
   sendPasswordReset: async (to: string, resetUrl: string): Promise<void> => {
-    const resend = getResend();
-
-    await resend.emails.send({
+    await sendEmail({
       from: "Mainstay <onboarding@resend.dev>",
       to,
       subject: "Reset your Mainstay password",
@@ -51,13 +55,12 @@ export const emailService = {
   },
 
   sendTaskAssignment: async (to: string, task: TaskAssignmentDetails): Promise<void> => {
-    const resend = getResend();
     const taskUrl = `${env.APP_URL}/tasks/${task.id}`;
     const dueDateLine = task.dueDate
       ? `<p><strong>Due:</strong> ${task.dueDate.toLocaleDateString("en-US", { dateStyle: "long" })}</p>`
       : "";
 
-    await resend.emails.send({
+    await sendEmail({
       from: "Mainstay <onboarding@resend.dev>",
       to,
       subject: `You've been assigned: ${task.title}`,
@@ -78,13 +81,12 @@ export const emailService = {
   },
 
   sendTaskDueReminder: async (to: string, task: TaskAssignmentDetails): Promise<void> => {
-    const resend = getResend();
     const taskUrl = `${env.APP_URL}/tasks/${task.id}`;
     const dueDateLine = task.dueDate
       ? `<p><strong>Due:</strong> ${task.dueDate.toLocaleDateString("en-US", { dateStyle: "long" })}</p>`
       : "";
 
-    await resend.emails.send({
+    await sendEmail({
       from: "Mainstay <onboarding@resend.dev>",
       to,
       subject: `Reminder: "${task.title}" is due soon`,
@@ -104,9 +106,7 @@ export const emailService = {
   },
 
   sendInvite: async (to: string, inviteUrl: string, role: Role): Promise<void> => {
-    const resend = getResend();
-
-    await resend.emails.send({
+    await sendEmail({
       from: "Mainstay <onboarding@resend.dev>",
       to,
       subject: "You've been invited to Mainstay",

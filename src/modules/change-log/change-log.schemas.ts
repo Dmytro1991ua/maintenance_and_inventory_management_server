@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ChangeLogAction, ChangeLogEntity } from "../../generated/prisma/client";
+import { DateInput } from "../../shared/date.schema";
 import { endOfDayIfDateOnly } from "../../utils";
 
 const ActionEnum = z.enum(ChangeLogAction);
@@ -14,12 +15,9 @@ export const ChangeLogQuerySchema = z
     entityType: EntityEnum.optional(),
     entityId: z.uuid({ error: "Invalid entity ID" }).optional(),
     userId: z.uuid({ error: "Invalid user ID" }).optional(),
-    from: z.coerce.date().optional().openapi({ example: "2026-12-01" }),
+    from: DateInput.optional().openapi({ example: "2026-12-01" }),
     // A plain date includes that whole day.
-    to: z.preprocess(
-      endOfDayIfDateOnly,
-      z.coerce.date().optional().openapi({ example: "2026-12-31" }),
-    ),
+    to: z.preprocess(endOfDayIfDateOnly, DateInput.optional().openapi({ example: "2026-12-31" })),
   })
   .openapi("ChangeLogQuery");
 

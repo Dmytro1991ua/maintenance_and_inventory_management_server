@@ -26,8 +26,9 @@ model RecurringTask {
   asset        Asset?             @relation(fields: [assetId], references: [id], onDelete: SetNull)
 
   isActive     Boolean            @default(true)
-  createdBy    String
-  creator      User               @relation("RecurringTaskCreator", fields: [createdBy], references: [id])
+  // Kept when the creator is deleted.
+  createdBy    String?
+  creator      User?              @relation("RecurringTaskCreator", fields: [createdBy], references: [id], onDelete: SetNull)
   generatedTasks Task[]
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt

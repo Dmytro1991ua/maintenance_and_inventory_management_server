@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { EmailInput } from "../../shared/email.schema";
+
 export const RegisterSchema = z
   .object({
     userName: z
@@ -10,7 +12,7 @@ export const RegisterSchema = z
         error: "Username can only contain letters, numbers and underscores",
       })
       .openapi({ example: "johndoe" }),
-    email: z.email({ error: "Invalid email address" }).openapi({ example: "john@example.com" }),
+    email: EmailInput.openapi({ example: "john@example.com" }),
     password: z
       .string()
       .min(8, { error: "Password must be at least 8 characters" })
@@ -23,7 +25,7 @@ export const RegisterSchema = z
 
 export const LoginSchema = z
   .object({
-    email: z.email({ error: "Invalid email address" }).openapi({ example: "john@example.com" }),
+    email: EmailInput.openapi({ example: "john@example.com" }),
     password: z
       .string()
       .min(1, { error: "Password is required" })
@@ -56,7 +58,7 @@ export const AcceptInviteSchema = z
 
 export const ForgotPasswordSchema = z
   .object({
-    email: z.email({ error: "Invalid email address" }).openapi({ example: "john@example.com" }),
+    email: EmailInput.openapi({ example: "john@example.com" }),
   })
   .openapi("ForgotPasswordInput");
 

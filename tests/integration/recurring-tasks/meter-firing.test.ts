@@ -232,7 +232,7 @@ describe("one open task per schedule", () => {
 describe("failure handling", () => {
   it("should still record the reading, roll the threshold back, and retry on the next reading", async () => {
     const { token, meter, schedule } = await setup();
-    jest.spyOn(tasksRepository, "createFromSchedule").mockRejectedValueOnce(new Error("boom"));
+    jest.spyOn(tasksRepository, "createInTransaction").mockRejectedValueOnce(new Error("boom"));
 
     const failed = await record(token, meter.id, 250);
 
@@ -382,7 +382,7 @@ describe("the nightly sweep", () => {
   it("should not let one failing schedule stop the others", async () => {
     const { meter } = await pastThreshold(300);
     const second = await createTestMeterSchedule({ meterId: meter.id, title: "Second" });
-    jest.spyOn(tasksRepository, "createFromSchedule").mockRejectedValueOnce(new Error("boom"));
+    jest.spyOn(tasksRepository, "createInTransaction").mockRejectedValueOnce(new Error("boom"));
 
     const result = await sweepMeterSchedules();
 
@@ -407,7 +407,7 @@ describe("the nightly sweep", () => {
   it("should fail the nightly job when a schedule fails, after the others have run", async () => {
     const { meter } = await pastThreshold(300);
     await createTestMeterSchedule({ meterId: meter.id, title: "Second" });
-    jest.spyOn(tasksRepository, "createFromSchedule").mockRejectedValueOnce(new Error("boom"));
+    jest.spyOn(tasksRepository, "createInTransaction").mockRejectedValueOnce(new Error("boom"));
 
     await expect(checkMeterSchedules()).rejects.toThrow("1 of 2 meter schedules failed to fire");
 

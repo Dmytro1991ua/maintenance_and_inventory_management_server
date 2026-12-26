@@ -542,3 +542,43 @@ describe("GET /api/v1/inventory?status=", () => {
     expect(response.body.error.code).toBe("VALIDATION_ERROR");
   });
 });
+
+describe("editing an item whose stock is already negative", () => {
+  // Rows from before the not-negative rule can still exist, because the rule
+  // only checks new writes (NOT VALID).
+  const makeQuantityNegative = async (itemId: string) => {
+    await prisma.$executeRaw`ALTER TABLE inventory_items DROP CONSTRAINT inventory_items_quantity_not_negative`;
+    await prisma.$executeRaw`UPDATE inventory_items SET quantity = -3 WHERE id = ${itemId}`;
+    await prisma.$executeRaw`ALTER TABLE inventory_items ADD CONSTRAINT inventory_items_quantity_not_negative CHECK (quantity >= 0) NOT VALID`;
+  };
+
+  it("should refuse the edit with a clear 409, not a 500", async () => {
+    const manager = await createManagerUser();
+    const item = await createTestInventoryItem();
+    await makeQuantityNegative(item.id);
+
+    const response = await request(app)
+      .patch(`/api/v1/inventory/${item.id}`)
+      .set(authHeader(signTestAccessToken(manager)))
+      .send({ name: "Renamed" });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toBe(
+      "This change breaks a data rule, such as negative stock. Correct the value and try again.",
+    );
+  });
+
+  it("should let the edit through once the quantity is corrected", async () => {
+    const manager = await createManagerUser();
+    const item = await createTestInventoryItem();
+    await makeQuantityNegative(item.id);
+
+    const response = await request(app)
+      .patch(`/api/v1/inventory/${item.id}`)
+      .set(authHeader(signTestAccessToken(manager)))
+      .send({ quantity: 4 });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.quantity).toBe(4);
+  });
+});

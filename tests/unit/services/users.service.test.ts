@@ -41,9 +41,12 @@ describe("usersService", () => {
       const result = await usersService.updateRoles("user-1", { roles: [Role.MANAGER] });
 
       expect(result.roles).toEqual([Role.MANAGER]);
-      expect(usersRepositoryMock.updateRoles).toHaveBeenCalledWith("user-1", {
-        roles: [Role.MANAGER],
-      });
+      // The guard is always passed; it decides on the locked rows.
+      expect(usersRepositoryMock.updateRoles).toHaveBeenCalledWith(
+        "user-1",
+        { roles: [Role.MANAGER] },
+        expect.any(Function),
+      );
     });
 
     it("should throw NotFoundError when the target user does not exist", async () => {
@@ -160,7 +163,7 @@ describe("usersService", () => {
 
     await usersService.delete("user-2", "user-admin");
 
-    expect(usersRepositoryMock.delete).toHaveBeenCalledWith("user-2");
+    expect(usersRepositoryMock.delete).toHaveBeenCalledWith("user-2", expect.any(Function));
   });
 
   it("should throw ForbiddenError when a user tries to delete their own account", async () => {
@@ -187,7 +190,7 @@ describe("usersService", () => {
         "user-admin",
       );
 
-      expect(usersRepositoryMock.deactivate).toHaveBeenCalledWith("user-2");
+      expect(usersRepositoryMock.deactivate).toHaveBeenCalledWith("user-2", expect.any(Function));
       expect(usersRepositoryMock.updateStatus).not.toHaveBeenCalled();
       expect(result.status).toBe("INACTIVE");
     });

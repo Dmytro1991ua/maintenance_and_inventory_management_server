@@ -1,11 +1,6 @@
 import { Prisma } from "../../generated/prisma/client";
+import { normalizeSearch } from "../../utils";
 import type { InventoryCategory } from "./inventory.schemas";
-
-const normalizeSearch = (search?: string): string | undefined => {
-  const normalizedSearch = search?.trim();
-
-  return normalizedSearch || undefined;
-};
 
 // Builds a raw SQL WHERE clause from a pre-built condition fragment plus
 // optional search and category filters. Used for any query that requires
@@ -62,8 +57,8 @@ export const buildLowStockMessage = (
   quantity: number,
   minStockLevel: number,
 ): string =>
-  quantity === 0
-    ? `Out of stock: "${name}" has 0 units remaining (minimum: ${minStockLevel}).`
+  quantity <= 0
+    ? `Out of stock: "${name}" has ${quantity} units remaining (minimum: ${minStockLevel}).`
     : `Low stock alert: "${name}" has ${quantity} units remaining (minimum: ${minStockLevel}).`;
 
 /**

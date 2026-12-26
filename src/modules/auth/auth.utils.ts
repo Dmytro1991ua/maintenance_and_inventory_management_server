@@ -15,3 +15,7 @@ export const getUserSessionKey = (userId: string): string => `auth:sessions:${us
 
 // auth:password-reset:{token} — stores userId, TTL = 1 hour, single-use
 export const getPasswordResetTokenKey = (token: string): string => `auth:password-reset:${token}`;
+
+// auth:password-reset-user:{userId} — the user's live reset token, so it can be cancelled
+export const getUserPasswordResetKey = (userId: string): string =>
+  `auth:password-reset-user:${userId}`;

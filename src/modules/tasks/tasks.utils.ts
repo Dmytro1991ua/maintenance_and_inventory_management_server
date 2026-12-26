@@ -1,4 +1,6 @@
 import { InventoryCategory, Prisma, TaskPriority, TaskStatus } from "../../generated/prisma/client";
+import { normalizeSearch } from "../../utils";
+import { ACTIVE_TASK_STATUSES } from "./tasks.constants";
 
 type TasksWhereOptions = {
   search?: string;
@@ -25,7 +27,7 @@ export const buildTasksWhere = ({
   recurringTaskId,
   assetId,
 }: TasksWhereOptions): Prisma.TaskWhereInput => {
-  const normalizedSearch = search?.trim() || undefined;
+  const normalizedSearch = normalizeSearch(search);
 
   const hasDueDateCondition = dueDateFrom || dueDateTo || overdue;
   const dueDateFilter = hasDueDateCondition
@@ -43,12 +45,14 @@ export const buildTasksWhere = ({
         { description: { contains: normalizedSearch, mode: "insensitive" } },
       ],
     }),
-    ...(status !== undefined && { status }),
+    // Overdue means still open, so it narrows the status filter instead of replacing it.
+    ...(overdue
+      ? { status: { in: ACTIVE_TASK_STATUSES.filter((active) => !status || active === status) } }
+      : status !== undefined && { status }),
     ...(priority !== undefined && { priority }),
     ...(category !== undefined && { category }),
     ...(assignedTo && { assignedTo }),
     ...(dueDateFilter && { dueDate: dueDateFilter }),
-    ...(overdue && { status: { not: TaskStatus.DONE } }),
     ...(recurringTaskId && { recurringTaskId }),
     ...(assetId && { assetId }),
   };

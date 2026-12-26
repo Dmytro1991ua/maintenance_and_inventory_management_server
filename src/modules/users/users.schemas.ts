@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { EmailInput } from "../../shared/email.schema";
 import { HourlyRateInput } from "../../shared/money.schema";
 
 export const UsersQuerySchema = z
@@ -51,10 +52,7 @@ export const UpdateUserSchema = z
       })
       .optional()
       .openapi({ example: "johndoe2" }),
-    email: z
-      .email({ error: "Invalid email address" })
-      .optional()
-      .openapi({ example: "newemail@example.com" }),
+    email: EmailInput.optional().openapi({ example: "newemail@example.com" }),
   })
   .strict()
   .openapi("UpdateUserInput");
@@ -64,6 +62,8 @@ export const UpdateRolesSchema = z
     roles: z
       .array(z.enum(["ADMIN", "MANAGER", "TECHNICIAN"]))
       .min(1, { error: "At least one role is required" })
+      // Duplicates would be stored as given (["ADMIN", "ADMIN"]).
+      .transform((roles) => [...new Set(roles)])
       .openapi({ example: ["MANAGER"] }),
   })
   .strict()

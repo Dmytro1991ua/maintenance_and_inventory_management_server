@@ -25,11 +25,14 @@ export const TaskCommentSchema = z
     id: z.uuid(),
     taskId: z.uuid(),
     body: z.string(),
-    author: z.object({
-      id: z.uuid(),
-      userName: z.string(),
-      email: z.email(),
-    }),
+    author: z
+      .object({
+        id: z.uuid(),
+        userName: z.string(),
+        email: z.email(),
+      })
+      .nullable()
+      .openapi({ description: "null when the author's account was deleted" }),
     createdAt: z.iso.datetime(),
   })
   .openapi("TaskComment");

@@ -18,6 +18,7 @@ jest.mock("../../../src/shared/storage.service", () => ({
 }));
 
 import { authHeader, signTestAccessToken } from "../helpers/auth.helpers";
+import { TEST_JPEG } from "../helpers/image.helpers";
 import { createTestInventoryItem } from "../helpers/inventory.helpers";
 import { createTestChecklistTemplate, createTestTask } from "../helpers/task.helpers";
 import { createAdminUser, createTechnicianUser } from "../helpers/user.helpers";
@@ -30,7 +31,7 @@ describe("Task completion — POST /api/v1/tasks/:id/before-photo", () => {
     const response = await request(app)
       .post(`/api/v1/tasks/${task.id}/before-photo`)
       .set(authHeader(signTestAccessToken(tech)))
-      .attach("photo", Buffer.from("fake-image"), {
+      .attach("photo", TEST_JPEG, {
         filename: "before.jpg",
         contentType: "image/jpeg",
       });
@@ -48,7 +49,7 @@ describe("Task completion — POST /api/v1/tasks/:id/before-photo", () => {
     const response = await request(app)
       .post(`/api/v1/tasks/${task.id}/before-photo`)
       .set(authHeader(signTestAccessToken(admin)))
-      .attach("photo", Buffer.from("fake-image"), {
+      .attach("photo", TEST_JPEG, {
         filename: "before.jpg",
         contentType: "image/jpeg",
       });
@@ -65,7 +66,7 @@ describe("Task completion — POST /api/v1/tasks/:id/before-photo", () => {
     const response = await request(app)
       .post(`/api/v1/tasks/${task.id}/before-photo`)
       .set(authHeader(signTestAccessToken(tech)))
-      .attach("photo", Buffer.from("fake-image"), {
+      .attach("photo", TEST_JPEG, {
         filename: "before.jpg",
         contentType: "image/jpeg",
       });
@@ -93,7 +94,7 @@ describe("Task completion — POST /api/v1/tasks/:id/after-photo", () => {
     const response = await request(app)
       .post(`/api/v1/tasks/${task.id}/after-photo`)
       .set(authHeader(signTestAccessToken(tech)))
-      .attach("photo", Buffer.from("fake-image"), {
+      .attach("photo", TEST_JPEG, {
         filename: "after.jpg",
         contentType: "image/jpeg",
       });

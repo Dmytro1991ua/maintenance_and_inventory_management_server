@@ -111,7 +111,11 @@ describe("tasksService", () => {
       );
 
       expect(result.title).toBe("New title");
-      expect(tasksRepositoryMock.update).toHaveBeenCalledWith(mockTask.id, { title: "New title" });
+      expect(tasksRepositoryMock.update).toHaveBeenCalledWith(
+        mockTask.id,
+        { title: "New title" },
+        { prepare: undefined, assertCanChange: undefined },
+      );
     });
 
     it("should allow reassigning to a user that exists", async () => {
@@ -259,10 +263,11 @@ describe("tasksService", () => {
       );
 
       expect(result).toEqual(cancelledTask);
-      expect(tasksRepositoryMock.cancel).toHaveBeenCalledWith(mockTask.id, {
-        reason: "Equipment was replaced",
-        cancelledBy: "user-admin",
-      });
+      expect(tasksRepositoryMock.cancel).toHaveBeenCalledWith(
+        mockTask.id,
+        { reason: "Equipment was replaced", cancelledBy: "user-admin" },
+        expect.any(Function),
+      );
     });
 
     it("should cancel an IN_PROGRESS task", async () => {

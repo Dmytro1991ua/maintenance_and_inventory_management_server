@@ -13,10 +13,9 @@ model WorkOrderRequest {
   status          WorkOrderRequestStatus  @default(PENDING)
   assetId         String?
   asset           Asset?                  @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  // Who filed the request. RESTRICT preserves attribution — a requester
-  // account can't be deleted out from under their requests silently.
-  requestedBy     String
-  requester       User                    @relation("WorkOrderRequester", fields: [requestedBy], references: [id])
+  // Kept when the requester is deleted.
+  requestedBy     String?
+  requester       User?                   @relation("WorkOrderRequester", fields: [requestedBy], references: [id], onDelete: SetNull)
   // Manager/admin who triaged it, set on approve or reject.
   reviewedBy      String?
   reviewer        User?                   @relation("WorkOrderReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)

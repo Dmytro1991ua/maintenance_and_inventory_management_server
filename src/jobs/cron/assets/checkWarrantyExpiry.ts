@@ -2,6 +2,7 @@ import { env, logger } from "../../../config";
 import { NotificationType, Role } from "../../../generated/prisma/client";
 import { assetsRepository } from "../../../modules/assets/assets.repository";
 import { buildWarrantyExpiringMessage } from "../../../modules/assets/assets.utils";
+import { notificationsRepository } from "../../../modules/notifications/notifications.repository";
 import { notificationsService } from "../../../modules/notifications/notifications.service";
 import { usersRepository } from "../../../modules/users/users.repository";
 import { assertNoFailures, processEach } from "../runJob";
@@ -34,6 +35,9 @@ export const checkWarrantyExpiry = async (): Promise<void> => {
 
   const failed = await processEach("checkWarrantyExpiry", assets, async (asset) => {
     const message = buildWarrantyExpiringMessage(asset.name, asset.warrantyExpiresAt);
+    // An unread reminder with the old date would block this one as a duplicate.
+    await notificationsRepository.markRelatedAsRead(type, asset.id);
+
     const { created } = await notificationsService.createMany(
       type,
       recipients.map(({ id }) => ({ type, message, userId: id, relatedEntityId: asset.id })),

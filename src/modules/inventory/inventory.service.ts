@@ -1,4 +1,5 @@
 import { ConflictError, NotFoundError } from "../../errors";
+import { MAX_DB_INTEGER } from "../../shared/number.schema";
 import { findOrThrow } from "../../utils";
 import {
   SUPPLIER_INACTIVE_MESSAGE,
@@ -89,7 +90,13 @@ export const inventoryService = {
   restock: async (id: string, data: RestockInventoryItem) => {
     await findOrThrow(() => inventoryRepository.findById(id), INVENTORY_ITEM_NOT_FOUND_MESSAGE);
 
-    return serializeInventoryItem(await inventoryRepository.restock(id, data));
+    return serializeInventoryItem(
+      await inventoryRepository.restock(id, data, (item) => {
+        if (item.quantity + data.quantityToAdd > MAX_DB_INTEGER) {
+          throw new ConflictError(`Stock cannot exceed ${MAX_DB_INTEGER} units`);
+        }
+      }),
+    );
   },
   delete: async (id: string): Promise<void> => {
     await findOrThrow(() => inventoryRepository.findById(id), INVENTORY_ITEM_NOT_FOUND_MESSAGE);

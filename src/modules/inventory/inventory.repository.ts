@@ -1,5 +1,5 @@
 import { prisma } from "../../config";
-import { Prisma } from "../../generated/prisma/client";
+import { type InventoryItem, Prisma } from "../../generated/prisma/client";
 import { getSkipValue, getTotalPages, resolveSortField } from "../../utils";
 import { changeLogRepository } from "../change-log/change-log.repository";
 import {
@@ -23,9 +23,13 @@ const updateAndRecord = async (
   tx: Prisma.TransactionClient,
   id: string,
   data: Prisma.InventoryItemUncheckedUpdateInput,
+  // Runs on the locked row; throws to refuse the write.
+  assertCanChange?: (item: InventoryItem) => void,
 ) => {
   await changeLogRepository.lock(tx, "INVENTORY_ITEM", id, "update");
   const before = await tx.inventoryItem.findUniqueOrThrow({ where: { id } });
+
+  assertCanChange?.(before);
   const item = await tx.inventoryItem.update({ where: { id }, data, select: INVENTORY_SELECT });
 
   await changeLogRepository.record(tx, {
@@ -133,9 +137,9 @@ export const inventoryRepository = {
         SELECT
           category::text,
           (COUNT(*))::int                                                             AS total,
-          (COUNT(*) FILTER (WHERE quantity >= "minStockLevel"))::int                  AS "inStock",
-          (COUNT(*) FILTER (WHERE quantity > 0 AND quantity < "minStockLevel"))::int  AS "lowStock",
-          (COUNT(*) FILTER (WHERE quantity = 0))::int                                 AS "outOfStock",
+          (COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.IN_STOCK}))::int             AS "inStock",
+          (COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.LOW_STOCK}))::int            AS "lowStock",
+          (COUNT(*) FILTER (WHERE ${INVENTORY_STATUS_SQL.OUT_OF_STOCK}))::int         AS "outOfStock",
           (COALESCE(SUM(quantity * "unitCost") FILTER (WHERE "unitCost" IS NOT NULL), 0))::numeric(14, 2)::text AS "stockValue",
           (COUNT(*) FILTER (WHERE "unitCost" IS NULL))::int                           AS "unvaluedItems"
         FROM inventory_items
@@ -184,9 +188,13 @@ export const inventoryRepository = {
     }),
   update: (id: string, data: UpdateInventoryItem) =>
     prisma.$transaction((tx) => updateAndRecord(tx, id, data)),
-  restock: (id: string, { quantityToAdd }: RestockInventoryItem) =>
+  restock: (
+    id: string,
+    { quantityToAdd }: RestockInventoryItem,
+    assertCanChange: (item: InventoryItem) => void,
+  ) =>
     prisma.$transaction((tx) =>
-      updateAndRecord(tx, id, { quantity: { increment: quantityToAdd } }),
+      updateAndRecord(tx, id, { quantity: { increment: quantityToAdd } }, assertCanChange),
     ),
   hasPartUsages: async (id: string): Promise<boolean> => {
     const count = await prisma.taskPartUsage.count({ where: { inventoryItemId: id } });

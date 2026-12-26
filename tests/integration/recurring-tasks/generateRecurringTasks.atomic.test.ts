@@ -56,7 +56,9 @@ describe("generateRecurringTasks: atomicity", () => {
   });
 
   it("should generate exactly one task once the failure clears, not a duplicate", async () => {
-    const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: PAST });
+    // Due an hour ago, so the successful run advances it by exactly one interval.
+    const justDue = new Date(Date.now() - 60 * 60 * 1000);
+    const schedule = await createTestRecurringTask({ intervalDays: 7, nextDueAt: justDue });
     jest
       .spyOn(recurringTasksRepository, "advanceNextDueAt")
       .mockRejectedValueOnce(new Error("boom"));
@@ -65,7 +67,9 @@ describe("generateRecurringTasks: atomicity", () => {
     await generateRecurringTasks(); // succeeds
 
     expect(await tasksFor(schedule.id)).toHaveLength(1);
-    expect(await nextDueAt(schedule.id)).toBe("2026-01-12T00:00:00.000Z");
+    expect(await nextDueAt(schedule.id)).toBe(
+      new Date(justDue.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    );
   });
 
   it("should not let one failing schedule stop the others", async () => {

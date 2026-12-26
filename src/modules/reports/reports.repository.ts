@@ -1,6 +1,6 @@
 import { prisma } from "../../config";
 import { Prisma } from "../../generated/prisma/client";
-import { getSkipValue } from "../../utils";
+import { getSkipValue, normalizeSearch } from "../../utils";
 import type {
   AssetReportQuery,
   AssetReportSortField,
@@ -75,7 +75,7 @@ const ASSET_SORT_EXPR: Record<AssetReportSortField, string> = {
 const buildAssetReportWhere = (query: AssetReportQuery): Prisma.Sql => {
   const conditions: Prisma.Sql[] = [];
 
-  const search = query.search?.trim();
+  const search = normalizeSearch(query.search);
 
   if (search) {
     const like = `%${search}%`;
@@ -113,7 +113,7 @@ const buildTechnicianWorkloadWhere = (query: TechnicianWorkloadQuery): Prisma.Sq
     Prisma.sql`u.status = 'ACTIVE'::"UserStatus"`,
   ];
 
-  const search = query.search?.trim();
+  const search = normalizeSearch(query.search);
 
   if (search) {
     const like = `%${search}%`;

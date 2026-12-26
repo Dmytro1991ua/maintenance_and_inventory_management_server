@@ -33,19 +33,38 @@ const updateAndRecord = async <S extends Prisma.UserSelect>(
   return user;
 };
 
+// Run inside the write's transaction, before it; throws to refuse the write.
+type TransactionHook = (tx: Prisma.TransactionClient) => Promise<void>;
+
 export const usersRepository = {
+  // Target and every active admin, in id order: two admins removing each other
+  // can't both pass. NO KEY UPDATE still lets audit rows reference them.
+  lockAdmins: async (tx: Prisma.TransactionClient, userId: string) => {
+    const locked = await tx.$queryRaw<{ id: string; isActiveAdmin: boolean }[]>`
+      SELECT id, ('ADMIN'::"Role" = ANY(roles) AND status = 'ACTIVE'::"UserStatus") AS "isActiveAdmin"
+      FROM users
+      WHERE id = ${userId} OR ('ADMIN'::"Role" = ANY(roles) AND status = 'ACTIVE'::"UserStatus")
+      ORDER BY id
+      FOR NO KEY UPDATE
+    `;
+
+    return {
+      isTargetActiveAdmin: locked.some((row) => row.id === userId && row.isActiveAdmin),
+      otherActiveAdmins: locked.filter((row) => row.id !== userId && row.isActiveAdmin).length,
+    };
+  },
   findAll: async (query: UsersQuery) => {
     const { page, limit, role, status, available, sortBy, sortOrder } = query;
 
+    // "available" means a free technician, so it adds a role instead of replacing `role`.
+    const requiredRoles = [
+      ...(role ? [role] : []),
+      ...(available === true ? [Role.TECHNICIAN] : []),
+    ];
     const where: Prisma.UserWhereInput = {
-      ...(role ? { roles: { has: role } } : {}),
+      ...(requiredRoles.length > 0 ? { roles: { hasEvery: requiredRoles } } : {}),
       ...(status ? { status } : {}),
-      ...(available === true
-        ? {
-            roles: { has: Role.TECHNICIAN },
-            tasks: { none: { status: { in: ACTIVE_TASK_STATUSES } } },
-          }
-        : {}),
+      ...(available === true ? { tasks: { none: { status: { in: ACTIVE_TASK_STATUSES } } } } : {}),
     };
 
     const field = resolveSortField(
@@ -140,13 +159,18 @@ export const usersRepository = {
   },
   update: (id: string, data: UpdateUser) =>
     prisma.$transaction((tx) => updateAndRecord(tx, id, data, USER_SELECT)),
-  updateRoles: (id: string, data: UpdateRoles) =>
-    prisma.$transaction((tx) => updateAndRecord(tx, id, { roles: data.roles }, USER_SELECT)),
+  updateRoles: (id: string, data: UpdateRoles, prepare?: TransactionHook) =>
+    prisma.$transaction(async (tx) => {
+      await prepare?.(tx);
+
+      return updateAndRecord(tx, id, { roles: data.roles }, USER_SELECT);
+    }),
   updateStatus: (id: string, data: UpdateUserStatus) =>
     prisma.$transaction((tx) => updateAndRecord(tx, id, { status: data.status }, USER_SELECT)),
   // Deactivates and releases their open tasks (in-progress ones reopen) and schedule assignments.
-  deactivate: (id: string) =>
+  deactivate: (id: string, prepare?: TransactionHook) =>
     prisma.$transaction(async (tx) => {
+      await prepare?.(tx);
       // User first, then their tasks: the order a delete takes, so the two can't deadlock.
       await changeLogRepository.lock(tx, "USER", id, "update");
 
@@ -212,15 +236,27 @@ export const usersRepository = {
       data: { notificationPreferences: preferences },
       select: { notificationPreferences: true },
     }),
-  delete: (id: string): Promise<void> =>
+  delete: (id: string, prepare?: TransactionHook): Promise<void> =>
     prisma.$transaction(async (tx) => {
+      await prepare?.(tx);
       await changeLogRepository.lock(tx, "USER", id, "delete");
       const before = await tx.user.findUniqueOrThrow({ where: { id } });
       await changeLogRepository.lockReferencing(tx, "tasksAssignedTo", id);
       await changeLogRepository.lockReferencing(tx, "schedulesAssignedTo", id);
       await changeLogRepository.lockReferencing(tx, "timeEntriesOfUser", id);
-      // The database clears these itself, so read them while they still point here.
       const select = { id: true, title: true };
+      // Their in-progress work goes back to OPEN; nobody is working on it anymore.
+      const reopened = await tx.task.updateManyAndReturn({
+        where: { assignedTo: id, status: TaskStatus.IN_PROGRESS },
+        data: { status: TaskStatus.OPEN },
+        select,
+      });
+
+      await changeLogRepository.recordEach(tx, "TASK", reopened, {
+        before: { status: TaskStatus.IN_PROGRESS },
+        after: { status: TaskStatus.OPEN },
+      });
+      // The database clears these itself, so read them while they still point here.
       const tasks = await tx.task.findMany({ where: { assignedTo: id }, select });
       const schedules = await tx.recurringTask.findMany({ where: { assignedTo: id }, select });
       const timeEntries = await tx.taskTimeEntry.findMany({

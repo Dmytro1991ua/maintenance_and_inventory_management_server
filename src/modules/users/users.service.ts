@@ -8,12 +8,12 @@ import {
   NotFoundError,
   UnauthorizedError,
 } from "../../errors";
-import { Role, UserStatus } from "../../generated/prisma/client";
+import { type Prisma, Role, UserStatus } from "../../generated/prisma/client";
 import { storageService } from "../../shared/storage.service";
 import { findOrThrow } from "../../utils";
 import { BCRYPT_SALT_ROUNDS } from "../auth/auth.constants";
+import { revokePasswordReset } from "../auth/auth.password-reset";
 import { getRefreshTokenKey, getUserSessionKey } from "../auth/auth.utils";
-import { tasksRepository } from "../tasks/tasks.repository";
 import { USER_NOT_FOUND_MESSAGE } from "./users.constants";
 import { usersRepository } from "./users.repository";
 import type {
@@ -55,6 +55,19 @@ const revokeAllSessions = async (userId: string): Promise<void> => {
       .exec();
   }
 };
+
+const LAST_ADMIN_MESSAGE = "At least one active admin must remain";
+
+// Decides on the locked rows: refuses a change that leaves no active admin.
+const assertAnotherAdminRemains =
+  (userId: string) =>
+  async (tx: Prisma.TransactionClient): Promise<void> => {
+    const { isTargetActiveAdmin, otherActiveAdmins } = await usersRepository.lockAdmins(tx, userId);
+
+    if (isTargetActiveAdmin && otherActiveAdmins === 0) {
+      throw new ConflictError(LAST_ADMIN_MESSAGE);
+    }
+  };
 
 export const usersService = {
   findAll: async (query: UsersQuery) => {
@@ -105,8 +118,15 @@ export const usersService = {
   // but we also guard here as defense in depth
   updateRoles: async (targetId: string, data: UpdateRoles) => {
     await findOrThrow(() => usersRepository.findById(targetId), USER_NOT_FOUND_MESSAGE);
+    const isRemovingAdmin = !data.roles.includes(Role.ADMIN);
 
-    return mapUserToResponse(await usersRepository.updateRoles(targetId, data));
+    return mapUserToResponse(
+      await usersRepository.updateRoles(
+        targetId,
+        data,
+        isRemovingAdmin ? assertAnotherAdminRemains(targetId) : undefined,
+      ),
+    );
   },
   // ADMIN only
   updateStatus: async (targetId: string, data: UpdateUserStatus, requestingUserId: string) => {
@@ -121,7 +141,9 @@ export const usersService = {
 
     // Also releases their open work.
     if (data.status === UserStatus.INACTIVE && user.status !== UserStatus.INACTIVE) {
-      return mapUserToResponse(await usersRepository.deactivate(targetId));
+      return mapUserToResponse(
+        await usersRepository.deactivate(targetId, assertAnotherAdminRemains(targetId)),
+      );
     }
 
     return mapUserToResponse(await usersRepository.updateStatus(targetId, data));
@@ -139,6 +161,10 @@ export const usersService = {
   uploadAvatar: async (userId: string, file: Express.Multer.File) => {
     const user = await findOrThrow(() => usersRepository.findById(userId), USER_NOT_FOUND_MESSAGE);
 
+    const avatarUrl = await storageService.uploadAvatar(userId, file.buffer, file.mimetype);
+    const updated = mapUserToResponse(await usersRepository.updateAvatar(userId, avatarUrl));
+
+    // Delete the old file only after the new one is saved.
     if (user.avatarUrl) {
       try {
         await storageService.deleteAvatar(user.avatarUrl);
@@ -147,8 +173,7 @@ export const usersService = {
       }
     }
 
-    const avatarUrl = await storageService.uploadAvatar(userId, file.buffer, file.mimetype);
-    return mapUserToResponse(await usersRepository.updateAvatar(userId, avatarUrl));
+    return updated;
   },
 
   changePassword: async (userId: string, data: ChangePassword): Promise<void> => {
@@ -168,8 +193,9 @@ export const usersService = {
 
     await usersRepository.updatePassword(userId, hashed);
 
-    // Password change is a security event — revoke all sessions on all devices.
+    // Security event: revoke every session and any open reset link.
     await revokeAllSessions(userId);
+    await revokePasswordReset(userId);
   },
 
   signOutAllDevices: async (userId: string): Promise<void> => {
@@ -201,8 +227,9 @@ export const usersService = {
   deleteAccount: async (userId: string): Promise<void> => {
     const user = await findOrThrow(() => usersRepository.findById(userId), USER_NOT_FOUND_MESSAGE);
 
-    // Revoke sessions before deleting — avoids orphaned Redis keys
-    // and ensures in-flight tokens stop working immediately.
+    // Delete first, so a refusal (last admin) leaves nothing half done.
+    await usersRepository.delete(userId, assertAnotherAdminRemains(userId));
+
     await revokeAllSessions(userId);
 
     if (user.avatarUrl) {
@@ -212,11 +239,6 @@ export const usersService = {
         logger.warn({ err, userId }, "Failed to delete avatar during account deletion");
       }
     }
-
-    // Reset IN_PROGRESS tasks before deletion — once the user row is gone,
-    // the DB cascade nulls assignedTo and we lose the ability to find them.
-    await tasksRepository.resetInProgressForUser(userId);
-    await usersRepository.delete(userId);
   },
 
   // ADMIN only
@@ -229,6 +251,6 @@ export const usersService = {
 
     await findOrThrow(() => usersRepository.findById(targetId), USER_NOT_FOUND_MESSAGE);
 
-    await usersRepository.delete(targetId);
+    await usersRepository.delete(targetId, assertAnotherAdminRemains(targetId));
   },
 };

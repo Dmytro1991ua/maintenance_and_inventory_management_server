@@ -2,6 +2,8 @@ export * from "./date";
 export * from "./ensureOwner";
 export * from "./findOrThrow";
 export * from "./getLogLevel";
+export * from "./image";
 export * from "./pagination";
 export * from "./roles";
+export * from "./search";
 export * from "./sort";

@@ -159,7 +159,7 @@ describe("the meter due-soon reminder", () => {
       await createManagerUser();
       const { meter, schedule } = await setup(980);
       await checkMeterDueSoon();
-      jest.spyOn(tasksRepository, "createFromSchedule").mockRejectedValueOnce(new Error("boom"));
+      jest.spyOn(tasksRepository, "createInTransaction").mockRejectedValueOnce(new Error("boom"));
 
       await expect(fire(meter.id, 1000)).rejects.toThrow("boom");
 

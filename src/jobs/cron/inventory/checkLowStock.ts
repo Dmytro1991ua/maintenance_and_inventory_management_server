@@ -31,7 +31,7 @@ export const checkLowStock = async (): Promise<void> => {
   }
 
   const failed = await processEach("checkLowStock", lowStockItems, async (item) => {
-    const type = item.quantity === 0 ? NotificationType.OUT_OF_STOCK : NotificationType.LOW_STOCK;
+    const type = item.quantity <= 0 ? NotificationType.OUT_OF_STOCK : NotificationType.LOW_STOCK;
     const notifications = recipients.map(({ id }) => ({
       type,
       message: buildLowStockMessage(item.name, item.quantity, item.minStockLevel),

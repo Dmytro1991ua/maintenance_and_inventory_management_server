@@ -91,7 +91,11 @@ describe("inventoryService", () => {
     const result = await inventoryService.restock(mockInventoryItem.id, { quantityToAdd: 10 });
 
     expect(result.quantity).toBe(mockInventoryItem.quantity + 10);
-    expect(inventoryRepositoryMock.restock).toHaveBeenCalledWith(mockInventoryItem.id, { quantityToAdd: 10 });
+    expect(inventoryRepositoryMock.restock).toHaveBeenCalledWith(
+      mockInventoryItem.id,
+      { quantityToAdd: 10 },
+      expect.any(Function),
+    );
   });
 
   it("should throw NotFoundError when restocking an item that does not exist", async () => {

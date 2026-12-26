@@ -1,12 +1,19 @@
 import { logger } from "../../config";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../errors";
-import { NotificationType, Role, UserStatus } from "../../generated/prisma/client";
+import {
+  NotificationType,
+  type Prisma,
+  Role,
+  type Task,
+  TaskStatus,
+  UserStatus,
+} from "../../generated/prisma/client";
 import { emailService } from "../../shared/email.service";
 import { storageService } from "../../shared/storage.service";
 import { ensureOwner, findOrThrow, isAdminOrManager } from "../../utils";
 import { assetsRepository } from "../assets/assets.repository";
+import { changeLogRepository } from "../change-log/change-log.repository";
 import { checklistTemplatesRepository } from "../checklist-templates/checklist-templates.repository";
-import { inventoryRepository } from "../inventory/inventory.repository";
 import { notificationsService } from "../notifications/notifications.service";
 import { usersRepository } from "../users/users.repository";
 import {
@@ -14,15 +21,86 @@ import {
   ASSIGNEE_INACTIVE_MESSAGE,
   ASSIGNEE_NOT_FOUND_MESSAGE,
 } from "./tasks.constants";
-import { tasksRepository } from "./tasks.repository";
+import { type AssertStockAvailable, tasksRepository } from "./tasks.repository";
 import type { CancelTask, CompleteTask, CreateTask, TasksQuery, UpdateTask } from "./tasks.schemas";
 
-const assertAssigneeAvailable = async (userId: string, excludeTaskId?: string): Promise<void> => {
-  const activeTask = await tasksRepository.findActiveForUser(userId, excludeTaskId);
+const ASSIGNEE_BUSY_MESSAGE = "Technician already has an active task and is not available";
 
-  if (activeTask) {
-    throw new ConflictError("Technician already has an active task and is not available");
+const assertAssigneeAvailable = async (
+  userId: string,
+  excludeTaskId?: string,
+  db?: Prisma.TransactionClient,
+): Promise<void> => {
+  const activeTask = await tasksRepository.findActiveForUser(userId, excludeTaskId, db);
+
+  if (activeTask) throw new ConflictError(ASSIGNEE_BUSY_MESSAGE);
+};
+
+const lockAssignee = (tx: Prisma.TransactionClient, userId: string): Promise<void> =>
+  changeLogRepository.lock(tx, "USER", userId, "update");
+
+// Re-checked with the user row locked, so a concurrent assign or deactivate can't slip in.
+const lockAssigneeAndAssertAvailable = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+  excludeTaskId?: string,
+): Promise<void> => {
+  await lockAssignee(tx, userId);
+
+  const assignee = await usersRepository.findStatus(userId, tx);
+
+  if (!assignee) throw new NotFoundError(ASSIGNEE_NOT_FOUND_MESSAGE);
+  if (assignee.status === UserStatus.INACTIVE) throw new ConflictError(ASSIGNEE_INACTIVE_MESSAGE);
+
+  await assertAssigneeAvailable(userId, excludeTaskId, tx);
+};
+
+// Run on the locked row, so a concurrent complete or cancel can't slip past.
+const assertCanComplete = (task: Pick<Task, "status">): void => {
+  if (task.status === TaskStatus.DONE) throw new ConflictError("Task is already completed");
+  if (task.status === TaskStatus.CANCELLED) {
+    throw new ConflictError("Cannot complete a cancelled task");
   }
+};
+
+const assertCanCancel = (task: Pick<Task, "status">): void => {
+  if (task.status === TaskStatus.DONE) {
+    throw new ConflictError("Cannot cancel a task that is already completed");
+  }
+  if (task.status === TaskStatus.CANCELLED) throw new ConflictError("Task is already cancelled");
+};
+
+const assertStatusCanChange = (task: Pick<Task, "status">): void => {
+  if (task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED) {
+    throw new ConflictError("A completed or cancelled task cannot change status");
+  }
+};
+
+const assertStockAvailable: AssertStockAvailable = (item, quantity) => {
+  if (!item) throw new NotFoundError("An inventory item used on this task no longer exists");
+
+  if (item.quantity < quantity) {
+    throw new ConflictError(
+      `Insufficient stock for "${item.name}": requested ${quantity}, available ${item.quantity}`,
+    );
+  }
+};
+
+const sendAssignmentEmail = (task: {
+  id: string;
+  title: string;
+  dueDate: Date | null;
+  assignee: { email: string } | null;
+}): void => {
+  if (!task.assignee) return;
+
+  emailService
+    .sendTaskAssignment(task.assignee.email, {
+      id: task.id,
+      title: task.title,
+      dueDate: task.dueDate,
+    })
+    .catch((err) => logger.warn({ err }, "Failed to send task assignment email"));
 };
 
 // The assignee must exist, be active and be free.
@@ -74,34 +152,36 @@ export const tasksService = {
   findById: async (id: string) => {
     return findOrThrow(() => tasksRepository.findById(id), "Task not found");
   },
-  // ADMIN + MANAGER only — enforced at route level
-  create: async (data: CreateTask) => {
-    // assignedTo is a foreign key — a syntactically valid but nonexistent user
-    // ID would otherwise hit Postgres as a raw FK violation (P2003) and
-    // surface as an unhandled 500. Verify existence so it 404s cleanly instead.
-    const { assignedTo, assetId } = data;
-
+  // Clear 404/409s before any write: a nonexistent assignee or asset id would
+  // otherwise reach Postgres as a raw foreign key violation.
+  validateCreate: async ({ assignedTo, assetId }: CreateTask): Promise<void> => {
     if (assignedTo) {
       await assertCanAssign(assignedTo);
     }
 
-    // assetId is also a foreign key — verify existence so a bad id 404s cleanly
-    // rather than surfacing as a raw Postgres FK violation (P2003).
     if (assetId) {
       await findOrThrow(() => assetsRepository.findById(assetId), ASSET_NOT_FOUND_MESSAGE);
     }
+  },
+  lockAssignee,
+  // Inside the caller's transaction (work order approval); call validateCreate first.
+  createInTransaction: async (tx: Prisma.TransactionClient, data: CreateTask) => {
+    if (data.assignedTo) await lockAssigneeAndAssertAvailable(tx, data.assignedTo);
 
-    const task = await tasksRepository.create(data);
+    return tasksRepository.createInTransaction(tx, data);
+  },
+  sendAssignmentEmail,
+  // ADMIN + MANAGER only — enforced at route level
+  create: async (data: CreateTask) => {
+    await tasksService.validateCreate(data);
 
-    if (task.assignee) {
-      emailService
-        .sendTaskAssignment(task.assignee.email, {
-          id: task.id,
-          title: task.title,
-          dueDate: task.dueDate,
-        })
-        .catch((err) => logger.warn({ err }, "Failed to send task assignment email"));
-    }
+    const { assignedTo } = data;
+    const task = await tasksRepository.create(
+      data,
+      assignedTo ? (tx) => lockAssigneeAndAssertAvailable(tx, assignedTo) : undefined,
+    );
+
+    sendAssignmentEmail(task);
 
     return task;
   },
@@ -141,20 +221,19 @@ export const tasksService = {
         data.dueDate !== undefined && data.dueDate?.getTime() !== task.dueDate?.getTime();
       const assigneeChanged = data.assignedTo !== undefined && data.assignedTo !== task.assignedTo;
 
-      const updatedTask = await tasksRepository.update(id, {
-        ...data,
-        ...((dueDateChanged || assigneeChanged) && { reminderSentAt: null }),
-      });
+      const newAssignee = assignedTo && assignedTo !== task.assignedTo ? assignedTo : undefined;
+      const updatedTask = await tasksRepository.update(
+        id,
+        { ...data, ...((dueDateChanged || assigneeChanged) && { reminderSentAt: null }) },
+        {
+          prepare: newAssignee
+            ? (tx) => lockAssigneeAndAssertAvailable(tx, newAssignee, id)
+            : undefined,
+          assertCanChange: data.status !== undefined ? assertStatusCanChange : undefined,
+        },
+      );
 
-      if (data.assignedTo && data.assignedTo !== task.assignedTo && updatedTask.assignee) {
-        emailService
-          .sendTaskAssignment(updatedTask.assignee.email, {
-            id: updatedTask.id,
-            title: updatedTask.title,
-            dueDate: updatedTask.dueDate,
-          })
-          .catch((err) => logger.warn({ err }, "Failed to send task assignment email"));
-      }
+      if (newAssignee) sendAssignmentEmail(updatedTask);
 
       return updatedTask;
     }
@@ -175,7 +254,7 @@ export const tasksService = {
       throw new ForbiddenError("Technicians can only update task status");
     }
 
-    return tasksRepository.update(id, data);
+    return tasksRepository.update(id, data, { assertCanChange: assertStatusCanChange });
   },
   uploadBeforePhoto: makeUploadPhotoService("before"),
   uploadAfterPhoto: makeUploadPhotoService("after"),
@@ -190,9 +269,7 @@ export const tasksService = {
       "You can only complete tasks assigned to you",
     );
 
-    if (task.status === "DONE") {
-      throw new ConflictError("Task is already completed");
-    }
+    assertCanComplete(task);
 
     if (!task.afterPhotoUrl) {
       throw new BadRequestError("After photo is required before completing the task");
@@ -213,43 +290,23 @@ export const tasksService = {
       }
     }
 
-    // Validate parts: exist and have sufficient stock
-    if (data.partsUsed.length > 0) {
-      await Promise.all(
-        data.partsUsed.map(async ({ inventoryItemId, quantity }) => {
-          const item = await inventoryRepository.findById(inventoryItemId);
-
-          if (!item) {
-            throw new NotFoundError(`Inventory item ${inventoryItemId} not found`);
-          }
-
-          if (item.quantity < quantity) {
-            throw new ConflictError(
-              `Insufficient stock for "${item.name}": requested ${quantity}, available ${item.quantity}`,
-            );
-          }
-        }),
-      );
-    }
-
-    return tasksRepository.complete(id, data);
+    // The status and each part's stock are checked again on the locked rows.
+    return tasksRepository.complete(id, data, {
+      assertCanChange: assertCanComplete,
+      assertStockAvailable,
+    });
   },
   // ADMIN + MANAGER only — enforced at route level
   cancel: async (id: string, requestingUser: { id: string; roles: Role[] }, data: CancelTask) => {
     const task = await findOrThrow(() => tasksRepository.findById(id), "Task not found");
 
-    if (task.status === "DONE") {
-      throw new ConflictError("Cannot cancel a task that is already completed");
-    }
+    assertCanCancel(task);
 
-    if (task.status === "CANCELLED") {
-      throw new ConflictError("Task is already cancelled");
-    }
-
-    const cancelledTask = await tasksRepository.cancel(id, {
-      reason: data.reason,
-      cancelledBy: requestingUser.id,
-    });
+    const cancelledTask = await tasksRepository.cancel(
+      id,
+      { reason: data.reason, cancelledBy: requestingUser.id },
+      assertCanCancel,
+    );
 
     if (task.assignedTo) {
       notificationsService

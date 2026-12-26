@@ -154,7 +154,7 @@ describe("change log — tasks", () => {
     expect(await prisma.changeLog.count()).toBe(0);
   });
 
-  it("should record a completed task, but not the stock its parts used", async () => {
+  it("should record a completed task and the stock its parts used", async () => {
     const tech = await createTechnicianUser();
     const part = await createTestInventoryItem({ quantity: 5 });
     const task = await createTestTask({
@@ -173,7 +173,11 @@ describe("change log — tasks", () => {
 
     expect(entry).toMatchObject({ action: "UPDATE", entityId: task.id, userId: tech.id });
     expect(entry.changes).toEqual(statusChange("OPEN", "DONE"));
-    expect(await prisma.changeLog.count({ where: { entityType: "INVENTORY_ITEM" } })).toBe(0);
+
+    const stockEntry = await onlyEntry("INVENTORY_ITEM");
+
+    expect(stockEntry).toMatchObject({ action: "UPDATE", entityId: part.id, userId: tech.id });
+    expect(stockEntry.changes).toEqual([{ field: "quantity", oldValue: 5, newValue: 3 }]);
   });
 
   it("should record a cancelled task with its reason", async () => {

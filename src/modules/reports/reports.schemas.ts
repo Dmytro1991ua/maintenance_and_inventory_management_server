@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { DateInput } from "../../shared/date.schema";
 import { endOfDayIfDateOnly } from "../../utils";
 import { AssetCategoryEnum, AssetStatusEnum } from "../assets/assets.schemas";
 
@@ -53,11 +54,11 @@ export const THROUGHPUT_GRANULARITIES = ["day", "week", "month"] as const;
 
 // A plain date includes that whole day.
 const RangeEnd = (example: string) =>
-  z.preprocess(endOfDayIfDateOnly, z.coerce.date().optional().openapi({ example }));
+  z.preprocess(endOfDayIfDateOnly, DateInput.optional().openapi({ example }));
 
 export const ThroughputQuerySchema = z
   .object({
-    from: z.coerce.date().optional().openapi({ example: "2026-06-01T00:00:00.000Z" }),
+    from: DateInput.optional().openapi({ example: "2026-06-01T00:00:00.000Z" }),
     to: RangeEnd("2026-08-29"),
     groupBy: z.enum(THROUGHPUT_GRANULARITIES).default("week"),
   })
@@ -65,7 +66,7 @@ export const ThroughputQuerySchema = z
 
 export const SpendQuerySchema = z
   .object({
-    from: z.coerce.date().optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
+    from: DateInput.optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
     to: RangeEnd("2026-06-30"),
     groupBy: z.enum(THROUGHPUT_GRANULARITIES).default("month"),
   })
@@ -75,7 +76,7 @@ export const COMPLIANCE_GROUPINGS = ["asset", "technician"] as const;
 
 export const MaintenanceComplianceQuerySchema = z
   .object({
-    from: z.coerce.date().optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
+    from: DateInput.optional().openapi({ example: "2026-01-01T00:00:00.000Z" }),
     to: RangeEnd("2026-03-31"),
     groupBy: z.enum(COMPLIANCE_GROUPINGS).default("asset"),
     page: z.coerce.number().int().min(1).default(1).openapi({ example: 1 }),
